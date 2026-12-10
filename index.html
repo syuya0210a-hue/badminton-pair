@@ -223,7 +223,7 @@ function liveRef(r){ var p = playerById(r.id); if(p) return refOf(p); return r; 
 function effMatches(p){ return (p.matches||0) + (p.joinBias||0); }
 function priorityScore(p){ var s = effMatches(p); if((p.streak||0)>=2) s += 3; else if((p.streak||0)===1) s += 0; return s; }
 function byPriority(a,b){ return priorityScore(a)-priorityScore(b) || (b.rests-a.rests) || (a.rating-b.rating) || (a.id-b.id); }
-function toCand(p){ return {id:p.id, rating:p.rating, matches:p.matches, rests:p.rests, admin:!!p.admin, restWish:!!p.restWish, joinBias:p.joinBias||0, streak:p.streak||0, _p:p}; }
+function toCand(p){ return {id:p.id, rating:p.rating, matches:p.matches, rests:p.rests, admin:!!p.admin, beginner:!!p.beginner, restWish:!!p.restWish, joinBias:p.joinBias||0, streak:p.streak||0, _p:p}; }
 function pastSets(){
   var pairs=new Set(), mus=new Set();
   var rows = state.history.slice(0,30);
@@ -231,6 +231,15 @@ function pastSets(){
   return {pairs:pairs, mus:mus};
 }
 function courtCost(tA,tB,ps,ms){
+  /* 初心者ルール: 1コート4人の中に初心者がちょうど2人いる場合のみ、
+     その2人を同じペアにしない（対戦相手同士に分ける）。
+     初心者が1人・3人・4人の場合は制約なし。初心者2人が同じコートに
+     入ること自体は禁止せず、ペア分けの段階でのみ効く。
+     手動入れ替え (swapPlayers) には適用しない。
+     Infinity を返すことで、レート差や繰り返し回避より優先される
+     ハード制約になる（ちょうど2人のときは分ける分け方が必ずある）。 */
+  var beginnerCount=(tA[0].beginner?1:0)+(tA[1].beginner?1:0)+(tB[0].beginner?1:0)+(tB[1].beginner?1:0);
+  if(beginnerCount===2 && ((tA[0].beginner&&tA[1].beginner)||(tB[0].beginner&&tB[1].beginner))) return Infinity;
   var sumA=tA[0].rating+tA[1].rating, sumB=tB[0].rating+tB[1].rating;
   var rs=[tA[0].rating,tA[1].rating,tB[0].rating,tB[1].rating];
   var spread=Math.max.apply(null,rs)-Math.min.apply(null,rs);
@@ -418,7 +427,7 @@ function render(){
     var activeCount = state.players.filter(function(p){return p.active;}).length;
     html += '<div class="wish-overlay" id="reset-overlay"><div class="wish-card" role="dialog" aria-modal="true" aria-label="参加リセットの確認">'
       + '<div style="font-size:24px;font-weight:900">参加をリセットしますか？</div>'
-      + '<p class="small" style="margin:12px 0 16px;line-height:1.7">参加中の'+activeCount+'人を全員「離脱中」に戻します。メンバー・レート・履歴はそのまま残ります。'+(state.liveCourts.length?'進行中の組み合わせはクリアされます。':'')+'</p>'
+      + '<p class="small" style="margin:12px 0 16px;line-height:1.7">参加中の'+activeCount+'人を全員「離脱中」に戻し、全員の試合数・勝敗数・休憩回数も0に戻します。メンバー・レート・履歴はそのまま残ります。'+(state.liveCourts.length?'進行中の組み合わせはクリアされます。':'')+'</p>'
       + '<button class="btn btn-danger" data-act="reset-confirm" style="width:100%;min-height:54px;font-size:17px">リセットする</button>'
       + '<button class="btn" data-act="reset-cancel" style="width:100%;margin-top:8px;min-height:48px">キャンセル</button>'
       + '</div></div>';
@@ -595,7 +604,7 @@ function renderPlayers(){
 
   h += '<section class="card"><div class="flex"><h2 style="margin:0;font-size:18px">参加者一覧（'+state.players.length+'人）</h2><span class="spacer"></span>'
     + '<button class="chip-btn" data-act="toggle-rating">'+(showRating?"👁 レートを隠す":"👁 レートを表示")+'</button></div>'
-    + '<div class="flex" style="margin-top:12px"><button class="btn btn-danger" data-act="reset-open" style="min-height:48px;font-size:15px" '+((state.players.some(function(p){return p.active;})||state.liveCourts.length)?"":"disabled")+'>参加をリセット</button><span class="small">参加中 '+state.players.filter(function(p){return p.active;}).length+'人を全員「離脱中」に戻します。メンバー・レート・履歴は残ります。'+(state.liveCourts.length?'進行中の組み合わせもクリアされます。':'')+'</span></div>'
+    + '<div class="flex" style="margin-top:12px"><button class="btn btn-danger" data-act="reset-open" style="min-height:48px;font-size:15px" '+((state.players.some(function(p){return p.active||p.matches||p.wins||p.losses||p.rests;})||state.liveCourts.length)?"":"disabled")+'>参加をリセット</button><span class="small">参加中 '+state.players.filter(function(p){return p.active;}).length+'人を全員「離脱中」に戻し、全員の試合数・勝敗数・休憩回数も0に戻します。メンバー・レート・履歴は残ります。'+(state.liveCourts.length?'進行中の組み合わせもクリアされます。':'')+'</span></div>'
     + '<div class="seg" style="grid-template-columns:1fr 1fr;margin-top:10px"><button data-act="sort-rating" class="'+(sortMode==="rating"?"sel":"")+'">レート順</button><button data-act="sort-matches" class="'+(sortMode==="matches"?"sel":"")+'">試合数が少ない順</button></div>';
   var sorted = state.players.slice().sort(function(a,b){
     if(a.active!==b.active) return a.active?-1:1;
@@ -870,9 +879,9 @@ function handleAct(el){
   if(act==="reset-open"){ resetConfirm=true; render(); return; }
   if(act==="reset-cancel"){ resetConfirm=false; render(); return; }
   if(act==="reset-confirm"){
-    state.players.forEach(function(p){ p.active=false; p.restWish=false; p.streak=0; p.joinBias=0; });
+    state.players.forEach(function(p){ p.active=false; p.restWish=false; p.streak=0; p.joinBias=0; p.matches=0; p.wins=0; p.losses=0; p.rests=0; });
     state.liveCourts=[]; winners={}; selectedSwapId=null; resetConfirm=false;
-    save(); notify("参加をリセットしました。メンバー・レート・履歴は残っています。"); render(); return;
+    save(); notify("参加をリセットしました。試合数・勝敗数・休憩回数は0に戻り、メンバー・レート・履歴は残っています。"); render(); return;
   }
   if(act==="toggle-rating"){ showRating=!showRating; render(); return; }
   if(act==="sort-rating"){ sortMode="rating"; render(); return; }
