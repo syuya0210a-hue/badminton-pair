@@ -89,16 +89,24 @@ main.board-main .board{min-height:calc(100dvh - 230px)}
 .tiny-seg button.sel-yellow{background:var(--shuttle);color:#422006}
 .tiny-btn{border:1px solid #ccc;background:#fff;border-radius:999px;font-size:11px;font-weight:800;color:#555;padding:3px 10px;min-height:26px;line-height:1}
 .pane-body{flex:1;min-height:0;display:flex;flex-direction:column;padding:4px 16px 0}
-.team-block{flex:1;min-height:0;display:flex;flex-direction:column;align-items:center;justify-content:center;padding:10px 12px;position:relative;border-radius:16px;border:3px solid transparent;width:100%}
+.team-block{flex:1;min-height:0;display:flex;flex-direction:row;align-items:center;justify-content:center;gap:8px;padding:10px;position:relative;border-radius:16px;border:3px solid transparent;width:100%}
 .team-block.won{background:#fff3a6;border-color:#d9a400}
 .team-block.won .team-names .pname{text-decoration:none}
 .team-block.lost{opacity:.5}
 .team-block.lost .team-names .pname{color:#888!important}
-.team-names{min-width:0;display:flex;flex-direction:column;justify-content:center;align-items:center;gap:2px;text-align:center;width:100%;flex:0 0 auto}
-.team-names .namebtn{padding:8px 6px;width:auto;text-align:center;flex:none}
-.team-names .pname{line-height:1.05}
-.winbtn{border:2px solid #bbb;border-radius:999px;min-height:44px;font-weight:900;background:#fff;color:#777;font-size:18px;padding:8px 28px;margin-top:10px;min-width:160px;flex:0 0 auto}
-.team-block.won .winbtn{font-size:22px;min-height:52px;box-shadow:0 0 0 3px var(--shuttle);background:var(--shuttle);color:#422006;border-color:#d9a400}
+.team-names{min-width:0;display:flex;flex-direction:column;justify-content:center;align-items:center;gap:2px;text-align:center;flex:1 1 auto}
+.team-names .namebtn{padding:6px 8px;width:auto;max-width:100%;text-align:center;flex:none;white-space:nowrap;overflow:hidden;line-height:1.12}
+.team-names .pname{line-height:1.08;white-space:nowrap}
+.beginner-mark{font-size:.8em;line-height:1;margin-left:.12em}
+.rating-mini{font-size:max(15px,.2em);font-weight:800;color:#555;margin-left:.15em;letter-spacing:.02em;white-space:nowrap}
+.namebtn.selected .rating-mini{color:#422006}
+/* Win button sits beside the names as a tall vertical pill, so the names
+   get the full height of the team block. Its width is set inline from JS
+   (the name-size budget subtracts exactly that width). */
+.winbtn{border:2px solid #bbb;border-radius:999px;width:52px;height:min(140px,100%);min-height:96px;font-weight:900;background:#fff;color:#777;font-size:22px;padding:8px 0;flex:0 0 auto;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:6px}
+.winbtn .win-label{writing-mode:vertical-rl;letter-spacing:.16em;line-height:1}
+.winbtn .win-ico{font-size:.9em;line-height:1}
+.team-block.won .winbtn{box-shadow:0 0 0 3px var(--shuttle);background:var(--shuttle);color:#422006;border-color:#d9a400}
 .vs-row{display:flex;align-items:center;justify-content:center;gap:14px;padding:2px 4px;width:100%}
 .vs-row::before,.vs-row::after{content:"";flex:1;border-top:2px solid #ddd}
 .vs-row span{font-weight:900;font-size:clamp(18px,2.6vw,30px);letter-spacing:.14em;color:#111;text-align:center}
@@ -124,7 +132,6 @@ main.board-main .board{min-height:calc(100dvh - 230px)}
   .board-courts{flex-direction:column}
   .pane{border-left:0;border-top:2px solid #111}
   .pane:first-child{border-top:0}
-  .winbtn{min-width:min(260px,72vw)}
 }
 .player-row{border-top:1px solid var(--border);padding:12px 2px}
 .player-row:first-of-type{border-top:0}
@@ -134,16 +141,17 @@ main.board-main .board{min-height:calc(100dvh - 230px)}
 .chip-btn.wish-on{background:var(--shuttle);color:#422006;border-color:var(--shuttle)}
 .hist-court{background:var(--surface-2);border-radius:14px;padding:12px;margin-top:8px}
 .small{font-size:13px;color:var(--dim)}
-.fs-note{font-size:11px;color:var(--dim);text-align:center;margin:4px 0 8px;line-height:1.5}
 .wish-overlay{position:fixed;inset:0;background:rgba(0,0,0,.45);display:flex;align-items:center;justify-content:center;z-index:60;padding:20px}
 .wish-card{background:var(--surface);color:var(--text);border-radius:18px;padding:22px;width:min(420px,92vw);text-align:center;box-shadow:0 10px 40px rgba(0,0,0,.3)}
 .hidden{display:none!important}
 .editbox{background:var(--surface-2);border-radius:14px;padding:12px;margin-top:10px}
 .flex{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
 .spacer{flex:1}
-/* Fullscreen board: every chrome element (court title, VS, 勝ち button,
-   決定 button, rest strip) has a FIXED pixel size below, and the JS name
-   size is computed from exactly those constants minus a safety margin.
+/* Fullscreen board: every chrome element (court title, VS, 決定 button,
+   rest strip) has a FIXED pixel size below, and the JS name size is
+   computed from exactly those constants minus a safety margin. The 勝ち
+   button stands beside the names (fixed width, subtracted from the width
+   budget) instead of under them, so names use the full team-block height.
    Everything sits in normal flex flow and name buttons are flex:none, so
    glyphs can never be squeezed out of their box and overlap a neighbour. */
 #app.fs{background:#fff}
@@ -151,29 +159,30 @@ main.board-main .board{min-height:calc(100dvh - 230px)}
 #app.fs .board{background:#fff}
 #app.fs .pane{background:#fff;min-height:0}
 #app.fs .pane-title{font-size:36px;line-height:1.2}
-#app.fs .pane-head{padding:6px 20px 2px;gap:12px;flex:0 0 auto;flex-wrap:nowrap}
+#app.fs .pane-head{padding:6px 16px 2px;gap:12px;flex:0 0 auto;flex-wrap:nowrap}
 #app.fs .pane-tools .tiny-btn{display:none}
-#app.fs .pane-body{padding:2px 20px 0;min-height:0}
-#app.fs .team-block{padding:8px 12px;border-width:4px;border-radius:20px;min-height:0}
+#app.fs .pane-body{padding:2px 10px 0;min-height:0}
+#app.fs .team-block{padding:4px 8px;gap:10px;border-width:3px;border-radius:20px;min-height:0}
 #app.fs .team-names{gap:2px;min-height:0}
-#app.fs .team-names .namebtn{padding:3px 8px;max-width:100%;min-height:0;flex:none;white-space:nowrap;overflow:hidden}
+#app.fs .team-names .namebtn{padding:2px 8px;max-width:100%;min-height:0;flex:none;white-space:nowrap;overflow:hidden}
+#app.fs .team-names .beginner-mark{font-size:.45em}
 #app.fs .team-names .pname{line-height:1.12;white-space:nowrap}
-#app.fs .winbtn{font-size:26px;min-height:60px;padding:6px 30px;border:3px solid #999;border-radius:999px;min-width:min(320px,72vw);margin-top:10px;flex:0 0 auto}
-#app.fs .team-block.won .winbtn{background:var(--shuttle);color:#422006;border-color:#b45309;font-size:30px;min-height:64px}
+#app.fs .winbtn{width:56px;height:min(150px,100%);min-height:0;padding:8px 0;border:3px solid #999;border-radius:999px;flex:0 0 auto}
+#app.fs .team-block.won .winbtn{background:var(--shuttle);color:#422006;border-color:#b45309}
 #app.fs .vs-row{gap:20px;padding:2px 6px;flex:0 0 auto}
-#app.fs .vs-row span{font-size:40px;line-height:1.2}
-#app.fs .pane-foot{padding:8px 20px 12px;gap:14px;flex:0 0 auto}
+#app.fs .vs-row span{font-size:36px;line-height:1.2}
+#app.fs .pane-foot{padding:6px 16px 10px;gap:14px;flex:0 0 auto}
 #app.fs .pane-foot .tie-note{display:none}
-#app.fs .decide-btn{font-size:38px;min-height:76px;padding:10px 52px;border-width:4px}
-#app.fs .force-btn{font-size:26px;min-height:68px;padding:10px 36px}
-#app.fs .rest-strip{height:76px;padding-top:0;padding-bottom:0;display:flex;align-items:center}
+#app.fs .decide-btn{font-size:34px;min-height:68px;padding:8px 48px;border-width:4px}
+#app.fs .force-btn{font-size:24px;min-height:64px;padding:8px 32px}
+#app.fs .rest-strip{height:68px;padding-top:0;padding-bottom:0;display:flex;align-items:center}
 #app.fs .rest-strip-inner{width:100%}
 #app.fs .rest-label{font-size:30px}
 #app.fs .tiny-seg button{font-size:13px;min-height:34px;padding:4px 10px}
 #app.fs .tiny-btn{font-size:15px;min-height:34px;padding:4px 12px}
 /* Transient messages float over the board in fullscreen instead of pushing
    it down, so the height budget the name size was computed from never moves. */
-#app.fs main.board-main>.notice,#app.fs main.board-main>.warn{position:fixed;top:10px;left:50%;transform:translateX(-50%);z-index:55;max-width:min(92vw,900px);margin:0;box-shadow:0 6px 24px rgba(0,0,0,.18)}
+#app.fs main.board-main>.notice,#app.fs main.board-main>.warn{position:fixed;top:10px;left:50%;transform:translateX(-50%);z-index:55;max-width:min(92vw,900px);margin:0;box-shadow:0 6px 24px rgba(0,0,0,.18);pointer-events:none}
 @media (prefers-reduced-motion: reduce){*{transition:none!important;animation:none!important}}
 </style>
 </head>
@@ -357,7 +366,6 @@ function biasForNewPlayer(existingMatches){
 /* ---------- UI state (not persisted) ---------- */
 var tab = "match";
 var notice = "";
-var fsNote = null;
 var isFs = false;
 var selectedSwapId = null;
 var showRating = false;
@@ -367,6 +375,7 @@ var winners = {}; // court -> "a"|"b" (selected winner before submit)
 var editingPlayerId = null;
 var editingHistKey = null; // histId_index
 var wishMenuId = null; // player id whose long-press wish menu is open (fullscreen only)
+var resetConfirm = false; // 参加リセットの確認ダイアログ表示中
 var suppressTapId = null, suppressTapUntil = 0; // set after a long-press so the trailing click doesn't fire
 var confirmArmed = {}; // key -> timestamp
 function notify(msg){ notice = msg; render(); setTimeout(function(){ if(notice===msg){notice=""; render();} }, 4500); }
@@ -376,8 +385,8 @@ function nameHtml(r, opts){
   var cls = gender==="male" ? "male" : gender==="female" ? "female" : "";
   if(opts.onDark) cls += " on-dark";
   var h = '<span class="pname '+cls+'">'+esc(r.name)+'</span>';
-  if(beginner) h += ' <span role="img" aria-label="初心者" style="font-size:.8em;line-height:1">🔰</span>';
-  if(wish) h += ' <span class="badge badge-wish" title="次の試合は休みたい">💤休み希望</span>';
+  if(beginner) h += '<span class="beginner-mark" role="img" aria-label="初心者">🔰</span>';
+  if(wish) h += '<span class="badge badge-wish" title="次の試合は休みたい" style="margin-left:.3em">💤休み希望</span>';
   return h;
 }
 function signed(d){ return d>0 ? "+"+d : ""+d; }
@@ -388,7 +397,6 @@ function render(){
   main.classList.toggle("board-main", tab==="match" && state.liveCourts.length>0);
   var html = "";
   if(notice) html += '<p class="notice" role="status">'+esc(notice)+'</p>';
-  if(isFs && fsNote) html += '<p class="fs-note">'+esc(fsNote)+'</p>';
   if(tab==="match") html += renderMatch();
   else if(tab==="players") html += renderPlayers();
   else html += renderHistory();
@@ -402,6 +410,15 @@ function render(){
         + '<button class="btn" data-act="wish-close" style="width:100%;margin-top:8px">閉じる</button>'
         + '</div></div>';
     } else wishMenuId = null;
+  }
+  if(resetConfirm){
+    var activeCount = state.players.filter(function(p){return p.active;}).length;
+    html += '<div class="wish-overlay" id="reset-overlay"><div class="wish-card" role="dialog" aria-modal="true" aria-label="参加リセットの確認">'
+      + '<div style="font-size:24px;font-weight:900">参加をリセットしますか？</div>'
+      + '<p class="small" style="margin:12px 0 16px;line-height:1.7">参加中の'+activeCount+'人を全員「離脱中」に戻します。メンバー・レート・履歴はそのまま残ります。'+(state.liveCourts.length?'進行中の組み合わせはクリアされます。':'')+'</p>'
+      + '<button class="btn btn-danger" data-act="reset-confirm" style="width:100%;min-height:54px;font-size:17px">リセットする</button>'
+      + '<button class="btn" data-act="reset-cancel" style="width:100%;margin-top:8px;min-height:48px">キャンセル</button>'
+      + '</div></div>';
   }
   main.innerHTML = html;
   bind();
@@ -455,48 +472,48 @@ function renderMatch(){
     var sp = playerById(selectedSwapId);
     h += '<p class="warn" style="background:var(--shuttle);color:#422006;margin:0 0 6px">⇄ 「'+esc(sp?sp.name:"")+'」さんを選択中 — 入れ替える相手をタップ <button class="btn" data-act="swap-cancel" style="float:right;min-height:28px;padding:2px 10px;font-size:12px">解除</button></p>';
   }
-  // name size: names should fill most of the screen
-  var allNames=[]; state.liveCourts.forEach(function(lc){ lc.teamA.concat(lc.teamB).forEach(function(r){allNames.push(r.name);}); }); rests.forEach(function(p){allNames.push(p.name);});
-  var maxLen = allNames.reduce(function(m,n){return Math.max(m, Array.from(n).length);},1);
+  // Name size: names fill the team block. The 勝ち button stands beside
+  // them, so only its fixed width comes out of the width budget and the
+  // full team-block height goes to the two name lines. In fullscreen each
+  // name also carries a small rating number; its width is budgeted too.
   var cc = state.liveCourts.length;
-  var base = cc<=1?112 : cc===2?90 : cc===3?60 : 48;
-  if(maxLen>=5) base-=12; if(maxLen>=7) base-=12; if(maxLen>=9) base-=10;
-  var namePx = Math.max(26, base);
+  var vw = window.innerWidth||1180;
+  var stacked = vw<=640 && cc>1; // panes stack vertically on narrow screens
+  var paneFull = (stacked? vw : vw/Math.max(1,cc)) - (isFs?2:16);
+  var winW = isFs ? (cc>=3?48:56) : (cc>=3?46:52);
+  var chromeW = isFs ? (20+22+10+winW) : (32+26+8+winW); // body pad + team pad/border + gap + win button
+  var maxEff=1, wishExtra=0;
+  state.liveCourts.forEach(function(lc){ lc.teamA.concat(lc.teamB).forEach(function(r){
+    var p=playerById(r.id);
+    var len=Array.from(r.name).length + ((p&&p.beginner)?(isFs?0.55:0.95):0);
+    if(isFs) len += String(p?p.rating:r.rating).length*0.11 + 0.15; // small rating digits + margin
+    if(len>maxEff) maxEff=len;
+    if(p&&p.restWish) wishExtra=96;
+  }); });
+  var namesArea = Math.max(160, paneFull-chromeW);
+  var byWidth = Math.floor((namesArea-wishExtra-16)/(maxEff*1.03)); // 16 = name button side padding
+  var cap = isFs ? (cc<=1?150 : cc===2?118 : cc===3?88 : 72) : (cc<=1?104 : cc===2?84 : cc===3?60 : 48);
+  var namePx = Math.min(cap, byWidth);
   if(isFs){
-    // Fullscreen name size, computed from a strict height budget.
-    // Every other element on the board has a FIXED pixel height in the
-    // #app.fs CSS (court title 36px, VS 40px, 勝ち button <=64px, 決定
-    // button 76px, rest strip 76px). Reserve all of them first, split what
-    // remains between the name lines, then also cap by pane width. A 4%
-    // safety factor is applied on top, so the names always fit their team
-    // block in normal flow and can never overlap VS / buttons / each other.
-    var REST_H=76, HEAD_H=56, FOOT_H=96, VS_H=52, WIN_H=74, TEAM_PAD=16, SAFETY=18;
+    // Height budget: every other element has a FIXED pixel height in the
+    // #app.fs CSS (rest strip 68, court head ~51, foot 84, VS ~47).
+    // Reserve them, split the rest between the two team blocks, then solve
+    // teamH = 2*(1.12*namePx + 4) + 2 + 14 for namePx, with a safety factor.
+    var REST_H=68, HEAD_H=54, FOOT_H=86, VS_H=50, SAFETY=16;
     var appEl=document.getElementById("app");
-    var vw = window.innerWidth||1180;
     var vh = Math.min(window.innerHeight||820, (appEl&&appEl.clientHeight)?appEl.clientHeight:Infinity);
-    if(fsNote) vh -= 48; // the pseudo-fullscreen note stays in flow above the board
-    var stacked = vw<=640 && cc>1; // panes stack vertically on narrow screens
     var rows = stacked? cc : 1;
     var availPerPane = (vh - REST_H - rows*(HEAD_H+FOOT_H) - SAFETY) / rows;
     var teamH = Math.max(60, (availPerPane - VS_H)/2);
-    var nameLineH = (teamH - WIN_H - TEAM_PAD)/2;
-    // 1.24 line factor: an emoji or tall glyph line box can reach ~1.22em
-    var byHeight = Math.floor(nameLineH/1.24*0.96);
-    // width cap: longest effective name (beginner 🔰 counts as ~1.35 chars,
-    // a rest-wish badge needs ~84px of fixed extra width)
-    var maxEff=1, wishExtra=0;
-    state.liveCourts.forEach(function(lc){ lc.teamA.concat(lc.teamB).forEach(function(r){ var p=playerById(r.id); var len=Array.from(r.name).length+((p&&p.beginner)?1.35:0); if(len>maxEff) maxEff=len; if(p&&p.restWish) wishExtra=84; }); });
-    var paneW = Math.max(200, (stacked? vw : vw/Math.max(1,cc)) - 72);
-    var byWidth = Math.floor((paneW-wishExtra)/(maxEff*1.10));
-    var cap = cc<=1?160 : cc===2?120 : cc===3?88 : 72;
-    namePx = Math.min(cap, byHeight, byWidth);
-    namePx = Math.max(20, namePx);
+    var byHeight = Math.floor((teamH-24)/2.24*0.97);
+    namePx = Math.min(namePx, byHeight);
   }
+  namePx = Math.max(20, namePx);
   var nameStyle = 'font-size:'+namePx+'px';
-  var restPx = isFs ? 30 : Math.max(22, Math.round(namePx*0.62));
+  var restPx = isFs ? 30 : Math.max(22, Math.min(34, Math.round(namePx*0.5)));
   h += '<div class="board"><div class="board-courts">';
   state.liveCourts.forEach(function(lc){
-    if(lc.status==="playing") h += courtCardHtml(lc, nameStyle);
+    if(lc.status==="playing") h += courtCardHtml(lc, nameStyle, namePx, winW);
     else h += waitingCardHtml(lc);
   });
   h += '</div>';
@@ -504,7 +521,7 @@ function renderMatch(){
   h += '<section class="rest-strip" aria-label="休憩者"><div class="rest-strip-inner"><span class="rest-label">休憩者</span><div class="rest-names">';
   if(rests.length){
     rests.forEach(function(p){
-      h += '<span class="rest-person"><button class="namebtn '+(selectedSwapId===p.id?"selected":"")+'" data-act="tap-player" data-id="'+p.id+'" style="font-size:'+restPx+'px">'+nameHtml(refOf(p))+'</button><span class="small" style="font-weight:700;color:#777">'+p.matches+'試合</span></span>';
+      h += '<span class="rest-person"><button class="namebtn '+(selectedSwapId===p.id?"selected":"")+'" data-act="tap-player" data-id="'+p.id+'" style="font-size:'+restPx+'px">'+nameHtml(refOf(p))+'</button><span class="small" style="font-weight:700;color:#777;font-size:'+(isFs?'15px':'13px')+'">'+(isFs?p.rating+'・':'')+p.matches+'試合</span></span>';
     });
   } else {
     h += '<span style="font-weight:800;color:#999;font-size:18px">なし</span>';
@@ -520,15 +537,16 @@ function paneToolsHtml(lc){
   return '<span class="pane-tools"><span class="tiny-seg" role="group" aria-label="コート'+lc.court+'のレート設定"><button data-act="court-rated" data-court="'+lc.court+'" data-rated="1" class="'+(lc.rated?"sel-yellow":"")+'">レート戦</button><button data-act="court-rated" data-court="'+lc.court+'" data-rated="0" class="'+(!lc.rated?"sel":"")+'">非レート</button></span>'
     + '<button class="tiny-btn" data-act="reshuffle" data-court="'+lc.court+'">🔀 作り直す</button></span>';
 }
-function courtCardHtml(lc, nameStyle){
+function courtCardHtml(lc, nameStyle, namePx, winW){
   var w = winners[lc.court]||null;
   var decided = !!w;
   var aWon = w==="a";
   function teamHtml(team, won, lost, side){
     var t='<div class="team-block '+(won?"won":lost?"lost":"")+'"><div class="team-names">';
-    team.forEach(function(r){ var lr=liveRef(r); t+='<button class="namebtn '+(selectedSwapId===r.id?"selected":"")+'" data-act="tap-player" data-id="'+r.id+'" style="'+nameStyle+'">'+nameHtml(lr)+'</button>'; });
+    team.forEach(function(r){ var lr=liveRef(r); var ratingHtml = isFs ? '<span class="rating-mini" aria-label="レート '+lr.rating+'">'+lr.rating+'</span>' : ''; t+='<button class="namebtn '+(selectedSwapId===r.id?"selected":"")+'" data-act="tap-player" data-id="'+r.id+'" style="'+nameStyle+'">'+nameHtml(lr)+ratingHtml+'</button>'; });
     t+='</div>';
-    t+='<button class="winbtn" data-act="winner" data-court="'+lc.court+'" data-side="'+side+'" aria-pressed="'+(won?"true":"false")+'">'+(won?"🏆 勝ち":"勝ち")+'</button></div>';
+    var winPx = Math.max(18, Math.min(28, Math.round(namePx*0.34)));
+    t+='<button class="winbtn" data-act="winner" data-court="'+lc.court+'" data-side="'+side+'" aria-pressed="'+(won?"true":"false")+'" style="width:'+winW+'px;font-size:'+winPx+'px">'+(won?'<span class="win-ico" aria-hidden="true">🏆</span>':'')+'<span class="win-label">勝ち</span></button></div>';
     return t;
   }
   var h='<section class="pane" aria-label="コート'+lc.court+'"><div class="pane-head"><span class="pane-title">コート'+lc.court+'</span>'+paneToolsHtml(lc)+'</div>'
@@ -574,6 +592,7 @@ function renderPlayers(){
 
   h += '<section class="card"><div class="flex"><h2 style="margin:0;font-size:18px">参加者一覧（'+state.players.length+'人）</h2><span class="spacer"></span>'
     + '<button class="chip-btn" data-act="toggle-rating">'+(showRating?"👁 レートを隠す":"👁 レートを表示")+'</button></div>'
+    + '<div class="flex" style="margin-top:12px"><button class="btn btn-danger" data-act="reset-open" style="min-height:48px;font-size:15px" '+((state.players.some(function(p){return p.active;})||state.liveCourts.length)?"":"disabled")+'>参加をリセット</button><span class="small">参加中 '+state.players.filter(function(p){return p.active;}).length+'人を全員「離脱中」に戻します。メンバー・レート・履歴は残ります。'+(state.liveCourts.length?'進行中の組み合わせもクリアされます。':'')+'</span></div>'
     + '<div class="seg" style="grid-template-columns:1fr 1fr;margin-top:10px"><button data-act="sort-rating" class="'+(sortMode==="rating"?"sel":"")+'">レート順</button><button data-act="sort-matches" class="'+(sortMode==="matches"?"sel":"")+'">試合数が少ない順</button></div>';
   var sorted = state.players.slice().sort(function(a,b){
     if(a.active!==b.active) return a.active?-1:1;
@@ -723,7 +742,7 @@ function undoHist(histId, courtIdx){
 
 /* fullscreen */
 function fsElement(){ return document.fullscreenElement || document.webkitFullscreenElement || null; }
-function updateFsState(){ var native = !!fsElement(); if(native){ isFs=true; fsNote=null; } else if(!document.getElementById("app").classList.contains("pseudo")){ isFs=false; } document.getElementById("app").classList.toggle("fs", isFs); }
+function updateFsState(){ var native = !!fsElement(); if(native){ isFs=true; } else if(!document.getElementById("app").classList.contains("pseudo")){ isFs=false; } document.getElementById("app").classList.toggle("fs", isFs); }
 document.addEventListener("fullscreenchange", function(){ updateFsState(); render(); });
 document.addEventListener("webkitfullscreenchange", function(){ updateFsState(); render(); });
 var _rzTimer=null;
@@ -731,19 +750,13 @@ window.addEventListener("resize", function(){ if(!isFs) return; if(_rzTimer) cle
 window.addEventListener("orientationchange", function(){ if(!isFs) return; setTimeout(function(){ render(); },250); });
 function toggleFullscreen(){
   var app=document.getElementById("app");
-  if(isFs){ app.classList.remove("pseudo"); isFs=false; fsNote=null; if(fsElement()){ if(document.exitFullscreen) document.exitFullscreen(); else if(document.webkitExitFullscreen) document.webkitExitFullscreen(); } app.classList.remove("fs"); render(); return; }
+  if(isFs){ app.classList.remove("pseudo"); isFs=false; if(fsElement()){ if(document.exitFullscreen) document.exitFullscreen(); else if(document.webkitExitFullscreen) document.webkitExitFullscreen(); } app.classList.remove("fs"); render(); return; }
   var el=document.documentElement;
-  var inIframe = window.self!==window.top;
   function tryFn(fn){ if(typeof fn!=="function") return false; try{ var r=fn.call(el); if(r&&r.catch) r.catch(function(){}); }catch(e){ return false; } return true; }
-  var attempted = tryFn(el.requestFullscreen) || tryFn(el.webkitRequestFullscreen) || tryFn(el.webkitRequestFullScreen);
+  tryFn(el.requestFullscreen) || tryFn(el.webkitRequestFullscreen) || tryFn(el.webkitRequestFullScreen);
   setTimeout(function(){
-    if(fsElement()){ isFs=true; fsNote=null; }
-    else {
-      isFs=true; app.classList.add("pseudo");
-      if(inIframe) fsNote="ブラウザのバーは消せませんでした（埋め込み表示のため）。このページをSafariで直接開き、ホーム画面に追加するとバーなしで使えます。";
-      else if(!attempted) fsNote="このブラウザでは全画面APIに対応していないため、バーは消せません。ホーム画面に追加して開くとバーなしで表示できます。";
-      else fsNote="ブラウザが全画面を許可しなかったため、画面だけを大きく表示しています。ホーム画面に追加して開くとバーなしで使えます。";
-    }
+    isFs=true;
+    if(!fsElement()) app.classList.add("pseudo");
     app.classList.toggle("fs", isFs); render();
   }, 120);
 }
@@ -794,6 +807,8 @@ function bind(){
   }
   var wo=document.getElementById("wish-overlay");
   if(wo){ wo.addEventListener("click",function(e){ if(e.target===wo){ wishMenuId=null; render(); } }); }
+  var ro=document.getElementById("reset-overlay");
+  if(ro){ ro.addEventListener("click",function(e){ if(e.target===ro){ resetConfirm=false; render(); } }); }
   var imp=document.getElementById("import-file");
   if(imp){ imp.addEventListener("change",function(){
     var f=imp.files&&imp.files[0]; if(!f) return;
@@ -849,6 +864,13 @@ function handleAct(el){
     render(); return;
   }
   if(act==="submit-court"){ submitCourt(court); render(); return; }
+  if(act==="reset-open"){ resetConfirm=true; render(); return; }
+  if(act==="reset-cancel"){ resetConfirm=false; render(); return; }
+  if(act==="reset-confirm"){
+    state.players.forEach(function(p){ p.active=false; p.restWish=false; p.streak=0; p.joinBias=0; });
+    state.liveCourts=[]; winners={}; selectedSwapId=null; resetConfirm=false;
+    save(); notify("参加をリセットしました。メンバー・レート・履歴は残っています。"); render(); return;
+  }
   if(act==="toggle-rating"){ showRating=!showRating; render(); return; }
   if(act==="sort-rating"){ sortMode="rating"; render(); return; }
   if(act==="sort-matches"){ sortMode="matches"; render(); return; }
