@@ -286,8 +286,8 @@ function chooseForSpots(poolCands, spots, activePlayers){
   // Admin rule
   var adminCount = activePlayers.filter(function(p){return p.admin;}).length;
   if(restPool.length>0 && adminCount>=2 && !restPool.some(function(c){return c.admin;})){
-    var adminIn = chosen.filter(function(c){return c.admin;}).sort(function(a,b){return b.matches-a.matches||a.id-b.id;})[0];
-    var outCand = restPool.filter(function(c){return !c.admin;}).sort(function(a,b){return a.matches-b.matches||b.rests-a.rests||a.id-b.id;})[0];
+    var adminIn = chosen.filter(function(c){return c.admin;}).sort(function(a,b){return effMatches(b)-effMatches(a)||a.id-b.id;})[0];
+    var outCand = restPool.filter(function(c){return !c.admin;}).sort(function(a,b){return effMatches(a)-effMatches(b)||b.rests-a.rests||a.id-b.id;})[0];
     if(adminIn && outCand){
       chosen = chosen.filter(function(c){return c.id!==adminIn.id;}).concat([outCand]);
       restPool = restPool.filter(function(c){return c.id!==outCand.id;}).concat([adminIn]);
@@ -348,19 +348,22 @@ function refillCourts(freedCourt){
   var freed=null; state.liveCourts.forEach(function(lc){ if(lc.court===freedCourt) freed=lc; });
   if(freed && freed.status==="waiting") attemptGenerateCourt(freedCourt,{force:false,prevMembers:freed.prevMembers||[],rated:freed.rated});
 }
-function computeJoinBias(){
-  var live = state.liveCourts.some(function(lc){return lc.status==="playing";});
-  if(!live) return 0;
-  var act = state.players.filter(function(p){return p.active;});
-  if(!act.length) return 0;
-  var effs = act.map(effMatches).sort(function(a,b){return a-b;});
-  var median = effs[Math.floor(effs.length/2)];
-  return Math.max(0, (median-1)); // used as target effective, caller converts
+/* 途中参加の扱い: 途中参加した人の試合数は、参加中メンバー（本人を除く）の
+   平均試合数より1少ない数として扱う。平均は各自の「扱い上の試合数」
+   (matches + joinBias) で取るので、先に途中参加した人も同じ基準で数えられる。
+   平均が1未満なら0として扱う。セッション開始前（コート未生成）は調整しない。 */
+function joinTargetEff(excludeId){
+  if(!state.liveCourts.length) return null;
+  var act = state.players.filter(function(p){return p.active && p.id!==excludeId;});
+  if(!act.length) return null;
+  var avg = act.reduce(function(s,p){return s+effMatches(p);},0) / act.length;
+  return Math.max(0, avg-1);
 }
-function biasForNewPlayer(existingMatches){
-  var target = computeJoinBias(); // this is target effective matches
-  if(!target) return 0;
-  return Math.max(0, target - (existingMatches||0));
+function biasForJoiner(existingMatches, currentBias, excludeId){
+  var target = joinTargetEff(excludeId);
+  if(target===null) return currentBias||0;
+  // 既にそれ以上進んでいる人は戻さない（短時間の離脱・再参加で優先されないように）
+  return Math.max(currentBias||0, target-(existingMatches||0));
 }
 
 /* ---------- UI state (not persisted) ---------- */
@@ -573,7 +576,7 @@ function waitingCardHtml(lc){
 function renderPlayers(){
   var h="";
   h += '<section class="card"><h2 style="margin:0 0 10px;font-size:18px">参加者を追加</h2>'
-    + '<p class="small" style="margin-top:0">試合中でも追加できます。追加した人は次のコート生成から候補に入ります（試合数が少ない人ばかり連続出場しないよう、参加時点の試合数に合わせて優先度を調整します）。</p>'
+    + '<p class="small" style="margin-top:0">試合中でも追加できます。追加した人は次のコート生成から候補に入ります（途中参加した人は、参加中メンバーの平均試合数より1少ないものとして優先度を計算するので、優先はされますが連続出場ばかりにはなりません）。</p>'
     + '<label class="lbl" for="np-name">名前</label><input class="txt" id="np-name" maxlength="30" placeholder="例：さかい">'
     + '<div style="margin-top:10px"><span class="lbl">性別</span><div class="seg" style="grid-template-columns:1fr 1fr 1fr" id="np-gender"><button data-g="">未設定</button><button data-g="male">男</button><button data-g="female">女</button></div></div>'
     + '<div class="flex" style="margin-top:10px;align-items:flex-end"><div style="flex:1"><label class="lbl" for="np-rating">初期レート</label><input class="num" id="np-rating" type="number" value="1500" min="0" max="4000" step="1"></div></div>'
@@ -879,8 +882,8 @@ function handleAct(el){
     var nm=(nameEl?nameEl.value:"").trim();
     if(!nm){ if(errEl) errEl.textContent="名前を入力してください。"; return; }
     var rating=parseInt(rateEl?rateEl.value:"1500",10); if(isNaN(rating)) rating=1500; rating=Math.max(0,Math.min(4000,rating));
-    var wasLive = state.liveCourts.some(function(lc){return lc.status==="playing";});
-    var bias = wasLive ? biasForNewPlayer(0) : 0;
+    var wasLive = state.liveCourts.length>0;
+    var bias = biasForJoiner(0, 0, null);
     var np={id:state.nextId++, name:nm, gender:npGender, rating:rating, beginner:npBeginner, admin:npAdmin, active:true, matches:0, wins:0, losses:0, rests:0, restWish:false, joinBias:bias, streak:0};
     state.players.push(np);
     window._npName=""; window._npRating=""; npGender=null; npBeginner=false; npAdmin=false;
@@ -898,8 +901,7 @@ function handleAct(el){
       ["テスト大輔","male",1440,false,false],["テスト凛","female",1550,true,false],
       ["テスト悠真","male",1820,false,false],["テスト結衣","female",1260,false,false]
     ];
-    var wasLiveT = state.liveCourts.some(function(lc){return lc.status==="playing";});
-    var biasT = wasLiveT ? biasForNewPlayer(0) : 0;
+    var biasT = biasForJoiner(0, 0, null);
     TEST_DEFS.forEach(function(d){
       state.players.push({id:state.nextId++, name:d[0], gender:d[1], rating:d[2], beginner:d[3], admin:d[4], active:true, matches:0, wins:0, losses:0, rests:0, restWish:false, joinBias:biasT, streak:0, test:true});
     });
@@ -920,9 +922,8 @@ function handleAct(el){
     var turningOn = !p.active;
     p.active = turningOn;
     if(turningOn){
-      // rejoin adjustment so they don't play endlessly
-      var target = computeJoinBias();
-      if(target) p.joinBias = Math.max(p.joinBias||0, Math.max(0, target - p.matches));
+      // 途中参加: 参加中メンバー（本人を除く）の平均より1少ない試合数として扱う
+      p.joinBias = biasForJoiner(p.matches, p.joinBias, p.id);
       state.liveCourts.filter(function(lc){return lc.status==="waiting";}).forEach(function(lc){ attemptGenerateCourt(lc.court,{force:false,prevMembers:lc.prevMembers||[],rated:lc.rated}); });
       notify(p.name+"さんを参加中にしました。次の生成から候補に入ります。");
     } else {
