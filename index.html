@@ -147,14 +147,23 @@ main.board-main .board{min-height:calc(100dvh - 230px)}
 }
 .player-row{border-top:1px solid var(--border);padding:12px 2px}
 .player-row:first-of-type{border-top:0}
-.kana-pad{display:grid;grid-template-columns:repeat(5,1fr);gap:6px;margin-top:10px}
-@media(min-width:700px){.kana-pad{grid-template-columns:repeat(10,1fr)}}
-.kana-key{border:1.5px solid var(--border);background:var(--surface);border-radius:12px;min-height:50px;font-size:20px;font-weight:800;color:var(--text);padding:6px 2px;display:flex;align-items:center;justify-content:center;gap:3px}
+/* 五十音表の並び: 右端があ行（上からあいうえお）で、か・さ・た・な・は・
+   ま・や・ら・わ行と左へ進み、左端に「ん」「その他」「全員」。
+   11列×5段。や行・わ行の空きマスは空白（.kana-blank）。 */
+.kana-pad{display:grid;grid-template-columns:repeat(11,1fr);gap:6px;margin-top:10px}
+.kana-key{border:1.5px solid var(--border);background:var(--surface);border-radius:12px;min-height:54px;font-size:21px;font-weight:800;color:var(--text);padding:6px 2px;display:flex;align-items:center;justify-content:center;gap:3px}
+.kana-blank{display:block}
 .kana-key .kana-count{font-size:11px;font-weight:700;color:var(--dim)}
+.kana-key.zero{opacity:.35}
 .kana-key.sel{background:var(--accent);border-color:var(--accent);color:#fff;opacity:1}
 .kana-key.sel .kana-count{color:#d7f0e0}
-.kana-key.zero{opacity:.35}
 .kana-key.wide-label{font-size:15px}
+@media(max-width:699px){
+  .kana-pad{gap:3px}
+  .kana-key{min-height:46px;font-size:15px;padding:3px 0;border-radius:8px;flex-direction:column;gap:0;line-height:1.15}
+  .kana-key .kana-count{font-size:9px;line-height:1}
+  .kana-key.wide-label{font-size:11px;word-break:break-all;line-height:1.15;padding:2px 1px}
+}
 .kana-status{margin:10px 0 0;font-weight:800;font-size:15px;scroll-margin-top:8px}
 .switch-row{display:flex;flex-wrap:wrap;gap:8px;margin-top:8px}
 .chip-btn{border:1px solid var(--border);background:var(--surface);border-radius:999px;padding:8px 14px;font-weight:800;font-size:13px;min-height:38px}
@@ -436,6 +445,23 @@ function signed(d){ return d>0 ? "+"+d : ""+d; }
    「こ」で ごくう、「た」で ダボル、「て」で テスト太郎 が出る。
    漢字・英字など五十音で始まらない名前は "other"（その他キー）。 */
 var KANA_KEYS = "あいうえおかきくけこさしすせそたちつてとなにぬねのはひふへほまみむめもやゆよらりるれろわをん".split("");
+/* キーパッドの配置（五十音表）: 列を左から右へ並べたもの。各列は上から
+   あ・い・う・え・お段の順。右端があ行で、左へか・さ・た・な・は・ま・
+   や・ら・わ行と進み、左端に「ん」「その他」「全員」。"" は空きマス
+   （や行のい・え段、わ行のい・う・え段、左端の下2マス）。 */
+var KANA_COLUMNS = [
+  ["ん","other","all","",""],
+  ["わ","","","","を"],
+  ["ら","り","る","れ","ろ"],
+  ["や","","ゆ","","よ"],
+  ["ま","み","む","め","も"],
+  ["は","ひ","ふ","へ","ほ"],
+  ["な","に","ぬ","ね","の"],
+  ["た","ち","つ","て","と"],
+  ["さ","し","す","せ","そ"],
+  ["か","き","く","け","こ"],
+  ["あ","い","う","え","お"]
+];
 function firstKanaKey(name){
   var s=String(name==null?"":name).trim();
   if(s.normalize) s=s.normalize("NFKC");
@@ -699,13 +725,26 @@ function renderPlayers(){
     + '<button class="chip-btn" data-act="toggle-rating">'+(showRating?"👁 レートを隠す":"👁 レートを表示")+'</button></div>'
     + '<p class="small" style="margin:12px 0 0;font-weight:700">名前の頭文字で絞り込み（キーをタップ）</p>'
     + '<div class="kana-pad" role="group" aria-label="頭文字で絞り込み">';
-  KANA_KEYS.forEach(function(k){
-    var n=kanaCounts[k]||0;
-    h += '<button type="button" class="kana-key'+(searchKana===k?" sel":"")+(n?"":" zero")+'" data-act="kana-key" data-kana="'+k+'" aria-pressed="'+(searchKana===k?"true":"false")+'" aria-label="「'+k+'」から始まる参加者 '+n+'人">'+k+(n?'<span class="kana-count">'+n+'</span>':"")+'</button>';
-  });
+  /* 五十音表として段ごと（上段から）に描く。右端の列が上から
+     「あいうえお」になり、左端の列に「ん」「その他」「全員」が入る。 */
   var otherCount=kanaCounts["other"]||0;
-  h += '<button type="button" class="kana-key wide-label'+(searchKana==="other"?" sel":"")+(otherCount?"":" zero")+'" data-act="kana-key" data-kana="other" aria-pressed="'+(searchKana==="other"?"true":"false")+'" aria-label="漢字など五十音以外から始まる参加者 '+otherCount+'人">その他'+(otherCount?'<span class="kana-count">'+otherCount+'</span>':"")+'</button>'
-    + '<button type="button" class="kana-key wide-label'+(!searchKana?" sel":"")+'" data-act="kana-key" data-kana="" aria-pressed="'+(!searchKana?"true":"false")+'">全員</button></div>'
+  for(var kanaRow=0;kanaRow<5;kanaRow++){
+    KANA_COLUMNS.forEach(function(col){
+      var k=col[kanaRow];
+      if(k===""){ h += '<span class="kana-blank" aria-hidden="true"></span>'; return; }
+      if(k==="all"){
+        h += '<button type="button" class="kana-key wide-label'+(!searchKana?" sel":"")+'" data-act="kana-key" data-kana="" aria-pressed="'+(!searchKana?"true":"false")+'">全員</button>';
+        return;
+      }
+      if(k==="other"){
+        h += '<button type="button" class="kana-key wide-label'+(searchKana==="other"?" sel":"")+(otherCount?"":" zero")+'" data-act="kana-key" data-kana="other" aria-pressed="'+(searchKana==="other"?"true":"false")+'" aria-label="漢字など五十音以外から始まる参加者 '+otherCount+'人">その他'+(otherCount?'<span class="kana-count">'+otherCount+'</span>':"")+'</button>';
+        return;
+      }
+      var n=kanaCounts[k]||0;
+      h += '<button type="button" class="kana-key'+(searchKana===k?" sel":"")+(n?"":" zero")+'" data-act="kana-key" data-kana="'+k+'" aria-pressed="'+(searchKana===k?"true":"false")+'" aria-label="「'+k+'」から始まる参加者 '+n+'人">'+k+(n?'<span class="kana-count">'+n+'</span>':"")+'</button>';
+    });
+  }
+  h += '</div>'
     + '<p class="kana-status" id="kana-status" role="status">'+(searchKana?esc("「"+searchKanaLabel()+"」から始まる参加者："+matchCount+"人"):("全員表示中："+state.players.length+"人"))+'</p>'
     + '<div class="seg" style="grid-template-columns:1fr 1fr;margin-top:10px"><button data-act="sort-name" class="'+(sortMode==="name"?"sel":"")+'">五十音順</button><button data-act="sort-rating" class="'+(sortMode==="rating"?"sel":"")+'">レート順</button></div>'
     + '<div class="flex" style="margin-top:12px"><button class="btn btn-danger" data-act="reset-open" style="min-height:48px;font-size:15px" '+((state.players.some(function(p){return p.active||p.matches||p.rests;})||state.liveCourts.length)?"":"disabled")+'>参加をリセット</button><span class="small">参加中 '+state.players.filter(function(p){return p.active;}).length+'人を全員「離脱中」に戻し、全員の試合数・休憩回数も0に戻します。総勝敗・メンバー・レート・履歴は残ります。'+(state.liveCourts.length?'進行中の組み合わせもクリアされます。':'')+'</span></div>';
