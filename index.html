@@ -223,7 +223,8 @@ main.board-main .board{min-height:calc(100dvh - 230px)}
 #app.fs .rest-strip{height:54px;padding-top:0;padding-bottom:0;display:flex;align-items:center}
 #app.fs .rest-strip-inner{width:100%}
 #app.fs .rest-label{font-size:24px}
-#app.fs .tiny-seg button{font-size:11px;min-height:26px;padding:2px 8px}
+#app.fs .tiny-seg{padding:3px;gap:3px}
+#app.fs .tiny-seg button{font-size:15px;min-height:36px;padding:5px 14px}
 #app.fs .tiny-btn{font-size:13px;min-height:30px;padding:3px 10px}
 /* Transient messages float over the board in fullscreen instead of pushing
    it down, so the height budget the name size was computed from never moves. */
@@ -637,10 +638,11 @@ function renderMatch(){
   var namePx = Math.min(cap, byWidth);
   if(isFs){
     // Height budget: every other element has a FIXED pixel height in the
-    // #app.fs CSS (rest strip 54, court head ~32, foot 60, VS ~27).
+    // #app.fs CSS (rest strip 54, court head ~46 incl. the enlarged
+    // レート戦/非レート toggle, foot 60, VS ~27).
     // Reserve them, split the rest between the two team blocks, then solve
     // teamH = 2*(1.12*namePx + 4) + 2 + 14 for namePx, with a safety factor.
-    var REST_H=54, HEAD_H=34, FOOT_H=66, VS_H=27, SAFETY=8;
+    var REST_H=54, HEAD_H=48, FOOT_H=66, VS_H=27, SAFETY=8;
     var appEl=document.getElementById("app");
     var vh = Math.min(window.innerHeight||820, (appEl&&appEl.clientHeight)?appEl.clientHeight:Infinity);
     var rows = stacked? cc : 1;
