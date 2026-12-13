@@ -273,6 +273,11 @@ body.fs-lock{position:fixed;inset:0;width:var(--fs-width)}
 #app.fs .vs-row span{font-size:22px;line-height:1.2}
 #app.fs .pane-foot{padding:4px 12px 8px;gap:10px;flex:0 0 auto;justify-content:flex-end}
 #app.fs .pane-foot .tie-note{display:none}
+/* 全画面の「作り直す」はコート下部の左端（決定ボタンの反対側）に小さく置く。
+   見出し側（レート戦切替の横）だと見出しが混み合い、名前の高さ計算にも
+   影響する。下部は決定ボタン分の高さ（FOOT_H）を既に確保してあるので、
+   その範囲に収まる高さにすれば名前の大きさは変わらない。 */
+#app.fs .fs-reshuffle{margin-right:auto;border:2px solid #999;background:#fff;color:#333;border-radius:999px;font-size:15px;font-weight:800;min-height:40px;padding:6px 14px;line-height:1.2;white-space:nowrap;flex:0 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis}
 #app.fs .decide-btn{font-size:24px;min-height:48px;padding:6px 34px;border-width:3px}
 #app.fs .force-btn{font-size:20px;min-height:48px;padding:6px 24px}
 #app.fs .rest-strip{height:54px;padding-top:0;padding-bottom:0;display:flex;align-items:center}
@@ -1157,6 +1162,10 @@ function courtCardHtml(lc, nameStyle, namePx, winW, pairCounts){
     + teamHtml(lc.teamB, decided&&!aWon, decided&&aWon, "b")
     + '</div>'
     + '<div class="pane-foot">'
+    /* 全画面では見出し側の作り直すボタンが非表示（#app.fs .pane-tools
+       .tiny-btn）なので、代わりに下部左端へ小さく出す。通常表示では
+       見出し側のボタンがあるため出さない。待機中コートは従来通り。 */
+    + (isFs?'<button class="fs-reshuffle" data-act="reshuffle" data-court="'+lc.court+'" aria-label="コート'+lc.court+'の組み合わせを作り直す">🔀 作り直す</button>':"")
     + (!decided?'<span class="tie-note" style="color:#666">勝ったペアの「勝ち」を選んでください</span>':"")
     + '<button class="decide-btn" data-act="submit-court" data-court="'+lc.court+'" '+(decided?"":"disabled")+'>決定</button></div></section>';
   return h;
@@ -1722,7 +1731,9 @@ function handleAct(el){
   }
   if(act==="reshuffle"){
     var lc0=null; state.liveCourts.forEach(function(x){if(x.court===court) lc0=x;});
-    if(lc0){ var rated0=lc0.rated; upsertCourt({court:court,status:"waiting",rated:rated0,teamA:[],teamB:[],prevMembers:[],waitReason:null}); attemptGenerateCourt(court,{force:true,prevMembers:[],rated:rated0}); save(); notify("コート"+court+"の組み合わせを作り直しました。"); }
+    /* 作り直したら「勝ち」の選択も消す。残すと新しいペアに前の選択が
+       付いたまま決定できてしまう */
+    if(lc0){ var rated0=lc0.rated; delete winners[court]; upsertCourt({court:court,status:"waiting",rated:rated0,teamA:[],teamB:[],prevMembers:[],waitReason:null}); attemptGenerateCourt(court,{force:true,prevMembers:[],rated:rated0}); save(); notify("コート"+court+"の組み合わせを作り直しました。"); }
     render(); return;
   }
   if(act==="force-gen"){
