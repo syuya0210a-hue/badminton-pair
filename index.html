@@ -6,9 +6,18 @@
 <meta name="color-scheme" content="light" />
 <meta name="apple-mobile-web-app-capable" content="yes" />
 <meta name="mobile-web-app-capable" content="yes" />
-<meta name="apple-mobile-web-app-status-bar-style" content="default" />
+<!-- black-translucent: ステータスバー領域を透明にして、コートの色面が
+     画面上端まで通るようにする（default だと上部に白いモヤのような帯が
+     出る）。時刻・電池は残るが薄い色面の上では目立たない。見出しが
+     ステータスバー下に潜らないよう、各画面の上部に safe-area-inset-top
+     分の余白を入れてある（全画面ボードはコート見出し側に入れて色面を
+     上端まで伸ばす）。なお iOS はこの設定をホーム画面追加時に取り込む
+     ため、反映にはアイコンの削除→再追加が必要。 -->
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
 <meta name="apple-mobile-web-app-title" content="バドペア" />
-<meta name="theme-color" content="#ffffff" />
+<!-- theme-color はコート1の色面（薄い青緑）に合わせる。白だと
+     ステータスバー周辺だけ白く浮いて帯に見えるため -->
+<meta name="theme-color" content="#e6f3ec" />
 <!-- ホーム画面に追加して開くと、SafariのURLバーなし（standalone）で起動する -->
 <!-- manifest とアイコンは実ファイルを相対パスで参照する（data URI は iOS で無視されることがある）。
      実ファイル（manifest.webmanifest / icon.png）は GitHub リポジトリ側に配置する -->
@@ -29,8 +38,11 @@
 }
 *{box-sizing:border-box}
 html,body{margin:0;padding:0}
-body{font-family:"Hiragino Kaku Gothic ProN","Hiragino Sans","Noto Sans JP",system-ui,-apple-system,sans-serif;background:#ffffff;color:var(--text);padding-bottom:max(env(safe-area-inset-bottom,0px),var(--bottom-padding,0px));-webkit-tap-highlight-color:transparent;overflow-x:hidden}
-html{background:#ffffff}
+/* html/body の地色はコート1の色面に合わせる。black-translucent で
+   ステータスバー下まで画面が伸びるため、地色が白だと上部だけ白い帯に
+   見える。カード等の面は #app/main 側で白を保つ */
+body{font-family:"Hiragino Kaku Gothic ProN","Hiragino Sans","Noto Sans JP",system-ui,-apple-system,sans-serif;background:#e6f3ec;color:var(--text);padding-bottom:max(env(safe-area-inset-bottom,0px),var(--bottom-padding,0px));-webkit-tap-highlight-color:transparent;overflow-x:hidden}
+html{background:#e6f3ec}
 #app{background:#ffffff}
 main{background:#ffffff}
 button,[role="button"],select,summary,input:not([type="checkbox"]){min-height:36px}
@@ -43,15 +55,21 @@ input,select{font-family:inherit}
    Safari のバー表示で実表示高さとずれて数十pxスクロールできてしまう。 */
 :root{--fs-height:100dvh;--fs-width:100%}
 #app.fs{height:var(--fs-height);max-height:var(--fs-height);width:var(--fs-width);max-width:100%;margin:0;padding:0;display:flex;flex-direction:column;overflow:hidden;overscroll-behavior:none}
-main{max-width:760px;margin:0 auto;padding:14px 14px 110px}
+/* 上部余白に safe-area-inset-top を足し、black-translucent で伸びた
+   ステータスバー領域の下に内容が潜らないようにする（通常ブラウザでは
+   inset が 0 なので見た目は変わらない） */
+main{max-width:760px;margin:0 auto;padding:calc(14px + env(safe-area-inset-top,0px)) 14px 110px}
 /* min-width:0 + width:100% on every flex child in the chain is load-bearing:
    without it, a flex item's automatic minimum size is its min-content, and
    the rest strip's long single row of names (meant to scroll sideways inside
    .rest-names) inflates the whole board past the viewport width — on iPad
    landscape the right court and its 勝ち button were pushed off-screen. */
-#app.fs main{max-width:100%;width:100%;min-width:0;flex:1;min-height:0;display:flex;flex-direction:column;padding:8px 10px 10px}
+#app.fs main{max-width:100%;width:100%;min-width:0;flex:1;min-height:0;display:flex;flex-direction:column;padding:calc(8px + env(safe-area-inset-top,0px)) 10px 10px}
+/* 全画面ボードは上余白を main 側に入れない。入れるとその帯だけ白くなり
+   コートの色面と切れてしまう。代わりにコート見出し（.pane-head）側に
+   safe-area 分を入れて、色面を画面上端まで伸ばしたまま見出しを下げる */
 #app.fs main.board-main{padding:0}
-main.board-main{max-width:none;padding:10px 8px 96px}
+main.board-main{max-width:none;padding:calc(10px + env(safe-area-inset-top,0px)) 8px 96px}
 @media(min-width:900px){ main{max-width:1200px} }
 nav.bottom{position:fixed;left:0;right:0;bottom:0;background:var(--surface);border-top:1px solid var(--border);z-index:30;padding-bottom:max(env(safe-area-inset-bottom,0px),var(--bottom-padding,0px))}
 nav.bottom .inner{max-width:760px;margin:0 auto;display:grid;grid-template-columns:1fr 1fr 1fr}
@@ -214,15 +232,26 @@ main.board-main .board{min-height:calc(100dvh - 230px)}
    休憩者帯の横スクロール（.rest-names）だけは下で明示的に残す。 */
 html.fs-lock,body.fs-lock{height:var(--fs-height);max-height:var(--fs-height);margin:0;padding:0;overflow:hidden;overscroll-behavior:none}
 body.fs-lock{position:fixed;inset:0;width:var(--fs-width)}
-#app.fs{background:#fff}
-#app.fs main{background:#fff;position:relative;margin:0;min-height:0;overflow:hidden;overscroll-behavior:none}
+/* 全画面の地色もコート1の色面に合わせる。ボードはコート色面と休憩者帯で
+   画面を覆うが、万一すき間が出ても白い帯にならないようにする */
+#app.fs{background:#e6f3ec}
+#app.fs main{background:#e6f3ec;position:relative;margin:0;min-height:0;overflow:hidden;overscroll-behavior:none}
 #app.fs .board,#app.fs .board-courts,#app.fs .pane,#app.fs .pane-body{overflow:hidden}
 #app.fs .rest-strip{overflow:hidden}
 #app.fs .rest-names{overflow-x:auto;overflow-y:hidden;overscroll-behavior-x:contain;touch-action:pan-x}
-#app.fs .board{background:#fff}
+#app.fs .board{background:#e6f3ec}
 #app.fs .pane{min-height:0}
 #app.fs .pane-title{font-size:24px;line-height:1.15}
-#app.fs .pane-head{padding:4px 10px 0;gap:8px;flex:0 0 auto;flex-wrap:nowrap}
+/* コート見出しの上余白に safe-area-inset-top を含める。色面（.pane の
+   背景）は画面上端まで伸びてステータスバーと馴染み、「コート1」や
+   レート戦切替は時刻・電池表示の下に収まる。JS の名前サイズ計算
+   （HEAD_H）もこの分を差し引く */
+#app.fs .pane-head{padding:calc(4px + env(safe-area-inset-top,0px)) 10px 0;gap:8px;flex:0 0 auto;flex-wrap:nowrap}
+/* 狭い画面でコートが縦積みになるとき、2面目以降は画面上端にないので
+   safe-area 分の余白は入れない */
+@media (max-width:640px){
+  #app.fs .pane:not(:first-child) .pane-head{padding-top:4px}
+}
 #app.fs .pane-tools{flex-wrap:nowrap}
 #app.fs .tiny-seg{flex:0 0 auto}
 #app.fs .tiny-btn{white-space:nowrap}
@@ -251,7 +280,7 @@ body.fs-lock{position:fixed;inset:0;width:var(--fs-width)}
 #app.fs .tiny-btn{font-size:13px;min-height:30px;padding:3px 10px}
 /* Transient messages float over the board in fullscreen instead of pushing
    it down, so the height budget the name size was computed from never moves. */
-#app.fs main.board-main>.notice,#app.fs main.board-main>.warn,#app.fs main.board-main>.fs-float-note{position:fixed;top:10px;left:50%;transform:translateX(-50%);z-index:55;max-width:min(92vw,900px);margin:0;box-shadow:0 6px 24px rgba(0,0,0,.18);pointer-events:none;background:#fff;border:2px solid #111;border-radius:12px;padding:10px 14px}
+#app.fs main.board-main>.notice,#app.fs main.board-main>.warn,#app.fs main.board-main>.fs-float-note{position:fixed;top:calc(10px + env(safe-area-inset-top,0px));left:50%;transform:translateX(-50%);z-index:55;max-width:min(92vw,900px);margin:0;box-shadow:0 6px 24px rgba(0,0,0,.18);pointer-events:none;background:#fff;border:2px solid #111;border-radius:12px;padding:10px 14px}
 @media (prefers-reduced-motion: reduce){*{transition:none!important;animation:none!important}}
 </style>
 </head>
@@ -998,7 +1027,11 @@ function renderMatch(){
     // レート戦/非レート toggle, foot 60, VS ~27).
     // Reserve them, split the rest between the two team blocks, then solve
     // teamH = 2*(1.12*namePx + 4) + 2 + 14 for namePx, with a safety factor.
-    var REST_H=54, HEAD_H=48, FOOT_H=66, VS_H=27, SAFETY=8;
+    // Court head also carries env(safe-area-inset-top) so the heading sits
+    // below the status bar; reserve that too or names oversize and the
+    // board overflows. (Stacked panes: only the first head has the inset,
+    // so reserving it per row just leaves a small safety margin.)
+    var REST_H=54, HEAD_H=48+safeAreaTopPx(), FOOT_H=66, VS_H=27, SAFETY=8;
     var appEl=document.getElementById("app");
     var vh = Math.min(window.innerHeight||820, (appEl&&appEl.clientHeight)?appEl.clientHeight:Infinity);
     var rows = stacked? cc : 1;
@@ -1421,6 +1454,25 @@ function isStandalone(){
   return false;
 }
 function fsElement(){ return document.fullscreenElement || document.webkitFullscreenElement || null; }
+/* env(safe-area-inset-top) の実測値。CSS の env() は JS から直接読めない
+   ので、プローブ要素の padding-top として測る。ホーム画面Webアプリの
+   black-translucent ではステータスバーの高さ分（iPad で約24px）が返り、
+   通常ブラウザでは 0。名前サイズの高さ計算（HEAD_H）で使う。
+   向きが変わると変わりうるので orientationchange でキャッシュを捨てる */
+var _safeTopCache=null;
+function safeAreaTopPx(){
+  if(_safeTopCache!==null) return _safeTopCache;
+  var v=0;
+  try{
+    var probe=document.createElement("div");
+    probe.style.cssText="position:fixed;top:0;left:0;width:0;height:0;padding-top:env(safe-area-inset-top,0px);visibility:hidden;pointer-events:none";
+    document.body.appendChild(probe);
+    v=parseFloat(window.getComputedStyle(probe).paddingTop)||0;
+    if(probe.parentNode) probe.parentNode.removeChild(probe);
+  }catch(e){}
+  _safeTopCache=v;
+  return v;
+}
 /* 全画面レイアウトを実表示サイズぴったりに固定する。visualViewport の
    実寸を CSS 変数へ入れ、html/body に .fs-lock（overflow:hidden +
    overscroll-behavior:none + margin/padding ゼロ）を付ける。解除時は
@@ -1451,7 +1503,7 @@ document.addEventListener("webkitfullscreenchange", function(){ updateFsState();
 var _rzTimer=null;
 function scheduleBoardRender(){ if(_rzTimer) clearTimeout(_rzTimer); _rzTimer=setTimeout(function(){ render(); },160); }
 window.addEventListener("resize", function(){ syncFsViewport(); if(!isFs && !(tab==="match" && state.liveCourts.length)) return; scheduleBoardRender(); });
-window.addEventListener("orientationchange", function(){ syncFsViewport(); if(!isFs && !(tab==="match" && state.liveCourts.length)) return; setTimeout(function(){ syncFsViewport(); render(); },250); });
+window.addEventListener("orientationchange", function(){ _safeTopCache=null; syncFsViewport(); if(!isFs && !(tab==="match" && state.liveCourts.length)) return; setTimeout(function(){ _safeTopCache=null; syncFsViewport(); render(); },250); });
 if(window.visualViewport){
   window.visualViewport.addEventListener("resize", function(){ if(!isFs) return; syncFsViewport(); scheduleBoardRender(); });
 }

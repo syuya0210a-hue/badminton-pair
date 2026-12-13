@@ -5,9 +5,13 @@
   "display": "standalone",
   "start_url": ".",
   "scope": ".",
-  "background_color": "#ffffff",
-  "theme_color": "#ffffff",
+  "background_color": "#e6f3ec",
+  "theme_color": "#e6f3ec",
   "icons": [
-    { "src": "icon.png", "sizes": "180x180", "type": "image/png" }
+    {
+      "src": "icon.png",
+      "sizes": "180x180",
+      "type": "image/png"
+    }
   ]
 }
