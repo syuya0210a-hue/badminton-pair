@@ -38,7 +38,11 @@ button{font-family:inherit;cursor:pointer}
 input,select{font-family:inherit}
 .font-d{font-weight:800;letter-spacing:.01em}
 #app{min-height:100dvh}
-#app.fs{height:100dvh;width:100%;max-width:100%;display:flex;flex-direction:column;overflow:hidden}
+/* 全画面の高さ・幅。JS が visualViewport の実寸を px で入れる
+   （未設定時は 100dvh / 100%）。100dvh だけだと iPad の standalone や
+   Safari のバー表示で実表示高さとずれて数十pxスクロールできてしまう。 */
+:root{--fs-height:100dvh;--fs-width:100%}
+#app.fs{height:var(--fs-height);max-height:var(--fs-height);width:var(--fs-width);max-width:100%;margin:0;padding:0;display:flex;flex-direction:column;overflow:hidden;overscroll-behavior:none}
 main{max-width:760px;margin:0 auto;padding:14px 14px 110px}
 /* min-width:0 + width:100% on every flex child in the chain is load-bearing:
    without it, a flex item's automatic minimum size is its min-content, and
@@ -203,8 +207,18 @@ main.board-main .board{min-height:calc(100dvh - 230px)}
    budget) instead of under them, so names use the full team-block height.
    Everything sits in normal flex flow and name buttons are flex:none, so
    glyphs can never be squeezed out of their box and overlap a neighbour. */
+/* 全画面中だけ html/body を画面ぴったりに固定してスクロールを止める。
+   通常時の body の padding-bottom（セーフエリア分）が #app.fs の高さに
+   足されると、その分だけ上下にスクロールできてしまうため、全画面中は
+   margin/padding をゼロにし、overflow と overscroll を両方止める。
+   休憩者帯の横スクロール（.rest-names）だけは下で明示的に残す。 */
+html.fs-lock,body.fs-lock{height:var(--fs-height);max-height:var(--fs-height);margin:0;padding:0;overflow:hidden;overscroll-behavior:none}
+body.fs-lock{position:fixed;inset:0;width:var(--fs-width)}
 #app.fs{background:#fff}
-#app.fs main{background:#fff;position:relative}
+#app.fs main{background:#fff;position:relative;margin:0;min-height:0;overflow:hidden;overscroll-behavior:none}
+#app.fs .board,#app.fs .board-courts,#app.fs .pane,#app.fs .pane-body{overflow:hidden}
+#app.fs .rest-strip{overflow:hidden}
+#app.fs .rest-names{overflow-x:auto;overflow-y:hidden;overscroll-behavior-x:contain;touch-action:pan-x}
 #app.fs .board{background:#fff}
 #app.fs .pane{min-height:0}
 #app.fs .pane-title{font-size:24px;line-height:1.15}
@@ -237,7 +251,7 @@ main.board-main .board{min-height:calc(100dvh - 230px)}
 #app.fs .tiny-btn{font-size:13px;min-height:30px;padding:3px 10px}
 /* Transient messages float over the board in fullscreen instead of pushing
    it down, so the height budget the name size was computed from never moves. */
-#app.fs main.board-main>.notice,#app.fs main.board-main>.warn{position:fixed;top:10px;left:50%;transform:translateX(-50%);z-index:55;max-width:min(92vw,900px);margin:0;box-shadow:0 6px 24px rgba(0,0,0,.18);pointer-events:none}
+#app.fs main.board-main>.notice,#app.fs main.board-main>.warn,#app.fs main.board-main>.fs-float-note{position:fixed;top:10px;left:50%;transform:translateX(-50%);z-index:55;max-width:min(92vw,900px);margin:0;box-shadow:0 6px 24px rgba(0,0,0,.18);pointer-events:none;background:#fff;border:2px solid #111;border-radius:12px;padding:10px 14px}
 @media (prefers-reduced-motion: reduce){*{transition:none!important;animation:none!important}}
 </style>
 </head>
@@ -826,6 +840,7 @@ function playerMatchesSearch(p){ return !searchKana || firstKanaKey(p.name)===se
 function searchKanaLabel(){ return searchKana==="other" ? "その他" : searchKana; }
 
 function render(){
+  syncFsViewport();
   var nowD=new Date(); renderedDay = nowD.getFullYear()+"-"+nowD.getMonth()+"-"+nowD.getDate();
   document.querySelectorAll("nav.bottom button").forEach(function(b){ var on=b.getAttribute("data-tab")===tab; b.classList.toggle("active", on); if(on) b.setAttribute("aria-current","page"); else b.removeAttribute("aria-current"); });
   var main = document.getElementById("main");
@@ -947,7 +962,7 @@ function renderMatch(){
     if(forcedNames.length) h += '<p class="warn">休憩希望の '+esc(forcedNames.join("、"))+' さんが出場しています（人数不足のため）。次の生成でも希望は残ります。</p>';
     if(selectedSwapId===null) h += '<p class="small" style="margin:0 2px 8px">名前タップで入れ替え／勝ったペアの「勝ち」をタップして選んでください（決定前なら選び直せます）。終わったコートから「決定」でき、次の組み合わせが自動で入ります。全画面表示では名前を長押しすると休憩希望を切り替えられます。</p>';
   } else if(forcedNames.length){
-    h += '<p class="small" style="margin:4px 12px;font-weight:700;color:var(--warn-text)">休憩希望の '+esc(forcedNames.join("、"))+' さんが出場中（人数不足のため）</p>';
+    h += '<p class="small fs-float-note" style="font-weight:700;color:var(--warn-text)">休憩希望の '+esc(forcedNames.join("、"))+' さんが出場中（人数不足のため）</p>';
   }
   if(selectedSwapId!==null){
     var sp = playerById(selectedSwapId);
@@ -1406,12 +1421,40 @@ function isStandalone(){
   return false;
 }
 function fsElement(){ return document.fullscreenElement || document.webkitFullscreenElement || null; }
-function updateFsState(){ var native = !!fsElement(); if(native){ isFs=true; } else if(!document.getElementById("app").classList.contains("pseudo")){ isFs=false; } document.getElementById("app").classList.toggle("fs", isFs); }
+/* 全画面レイアウトを実表示サイズぴったりに固定する。visualViewport の
+   実寸を CSS 変数へ入れ、html/body に .fs-lock（overflow:hidden +
+   overscroll-behavior:none + margin/padding ゼロ）を付ける。解除時は
+   変数とクラスを外して通常スクロールに戻す。ピンチズーム中は
+   visualViewport が縮むので scale を掛けてレイアウト寸法に戻す。 */
+function syncFsViewport(){
+  var root=document.documentElement;
+  if(isFs){
+    var vv=window.visualViewport;
+    var scale=vv&&vv.scale?vv.scale:1;
+    var h=vv?Math.round(vv.height*scale):(window.innerHeight||0);
+    var w=vv?Math.round(vv.width*scale):(window.innerWidth||0);
+    if(h>0) root.style.setProperty("--fs-height", h+"px");
+    if(w>0) root.style.setProperty("--fs-width", w+"px");
+    root.classList.add("fs-lock");
+    if(document.body) document.body.classList.add("fs-lock");
+    if(window.scrollY||window.scrollX) window.scrollTo(0,0);
+  } else {
+    root.classList.remove("fs-lock");
+    if(document.body) document.body.classList.remove("fs-lock");
+    root.style.removeProperty("--fs-height");
+    root.style.removeProperty("--fs-width");
+  }
+}
+function updateFsState(){ var native = !!fsElement(); if(native){ isFs=true; } else if(!document.getElementById("app").classList.contains("pseudo")){ isFs=false; } document.getElementById("app").classList.toggle("fs", isFs); syncFsViewport(); }
 document.addEventListener("fullscreenchange", function(){ updateFsState(); render(); });
 document.addEventListener("webkitfullscreenchange", function(){ updateFsState(); render(); });
 var _rzTimer=null;
-window.addEventListener("resize", function(){ if(!isFs && !(tab==="match" && state.liveCourts.length)) return; if(_rzTimer) clearTimeout(_rzTimer); _rzTimer=setTimeout(function(){ render(); },160); });
-window.addEventListener("orientationchange", function(){ if(!isFs && !(tab==="match" && state.liveCourts.length)) return; setTimeout(function(){ render(); },250); });
+function scheduleBoardRender(){ if(_rzTimer) clearTimeout(_rzTimer); _rzTimer=setTimeout(function(){ render(); },160); }
+window.addEventListener("resize", function(){ syncFsViewport(); if(!isFs && !(tab==="match" && state.liveCourts.length)) return; scheduleBoardRender(); });
+window.addEventListener("orientationchange", function(){ syncFsViewport(); if(!isFs && !(tab==="match" && state.liveCourts.length)) return; setTimeout(function(){ syncFsViewport(); render(); },250); });
+if(window.visualViewport){
+  window.visualViewport.addEventListener("resize", function(){ if(!isFs) return; syncFsViewport(); scheduleBoardRender(); });
+}
 function toggleFullscreen(){
   var app=document.getElementById("app");
   if(isFs){
