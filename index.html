@@ -20,10 +20,13 @@
 <meta name="theme-color" content="#e6f3ec" />
 <!-- ホーム画面に追加して開くと、SafariのURLバーなし（standalone）で起動する -->
 <!-- manifest とアイコンは実ファイルを相対パスで参照する（data URI は iOS で無視されることがある）。
-     実ファイル（manifest.webmanifest / icon.png）は GitHub リポジトリ側に配置する -->
+     実ファイル（manifest.webmanifest / icon.png）はデプロイ先リポジトリ側に配置済み。
+     icon.png は 180x180 の PNG（iOS は apple-touch-icon の SVG を無視するため PNG にする）。
+     デザインは緑のコート面＋白いコートライン＋シャトルで、
+     favicon の data URI（SVG）も同じデザインに合わせている -->
 <link rel="manifest" href="manifest.webmanifest" />
 <link rel="apple-touch-icon" href="icon.png" />
-<link rel="icon" href="data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20viewBox%3D%220%200%20180%20180%22%3E%3Crect%20width%3D%22180%22%20height%3D%22180%22%20rx%3D%2236%22%20fill%3D%22%230b6e3c%22%2F%3E%3Ccircle%20cx%3D%2290%22%20cy%3D%2278%22%20r%3D%2234%22%20fill%3D%22%23ffffff%22%2F%3E%3Cpath%20d%3D%22M62%20102%20L90%20148%20L118%20102%20L104%20102%20L90%20126%20L76%20102%20Z%22%20fill%3D%22%23f5c518%22%2F%3E%3C%2Fsvg%3E" />
+<link rel="icon" href="data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20viewBox%3D%220%200%20180%20180%22%3E%3Crect%20width%3D%22180%22%20height%3D%22180%22%20rx%3D%2236%22%20fill%3D%22%230b6e3c%22%2F%3E%3Cg%20fill%3D%22none%22%20stroke%3D%22%23ffffff%22%20stroke-width%3D%224%22%20opacity%3D%220.55%22%3E%3Crect%20x%3D%2220%22%20y%3D%2220%22%20width%3D%22140%22%20height%3D%22140%22%2F%3E%3Cpath%20d%3D%22M20%2090%20H160%22%2F%3E%3Cpath%20d%3D%22M90%2020%20V160%22%2F%3E%3C%2Fg%3E%3Cg%20transform%3D%22rotate(-25%2090%2090)%22%3E%3Cpath%20d%3D%22M58%2032%20L122%2032%20L103%20104%20L77%20104%20Z%22%20fill%3D%22%23ffffff%22%2F%3E%3Cg%20stroke%3D%22%230b6e3c%22%20stroke-width%3D%224%22%3E%3Cpath%20d%3D%22M74%2032%20L84%20104%22%2F%3E%3Cpath%20d%3D%22M90%2032%20V104%22%2F%3E%3Cpath%20d%3D%22M106%2032%20L96%20104%22%2F%3E%3C%2Fg%3E%3Crect%20x%3D%2275%22%20y%3D%22104%22%20width%3D%2230%22%20height%3D%2211%22%20fill%3D%22%23f5c518%22%2F%3E%3Cpath%20d%3D%22M75%20115%20a15%2016%200%200%200%2030%200%20Z%22%20fill%3D%22%23ffffff%22%2F%3E%3C%2Fg%3E%3C%2Fsvg%3E" />
 <title>バドミントン ペア決め（ブラウザ版）</title>
 <style>
 :root{
