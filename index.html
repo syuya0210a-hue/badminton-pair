@@ -425,6 +425,7 @@ var editingPlayerId = null;
 var editingHistKey = null; // histId_index
 var wishMenuId = null; // player id whose long-press wish menu is open (fullscreen only)
 var resetConfirm = false; // 参加リセットの確認ダイアログ表示中
+var clearHistoryConfirm = false; // 履歴一括削除の確認ダイアログ表示中
 var suppressTapId = null, suppressTapUntil = 0; // set after a long-press so the trailing click doesn't fire
 var confirmArmed = {}; // key -> timestamp
 function notify(msg){ notice = msg; render(); setTimeout(function(){ if(notice===msg){notice=""; render();} }, 4500); }
@@ -505,6 +506,16 @@ function render(){
       + '<p class="small" style="margin:12px 0 16px;line-height:1.7">参加中の'+activeCount+'人を全員「離脱中」に戻し、全員の試合数・休憩回数も0に戻します。総勝敗（これまでの勝ち負けの合計）・メンバー・レート・履歴はそのまま残ります。'+(state.liveCourts.length?'進行中の組み合わせはクリアされます。':'')+'</p>'
       + '<button class="btn btn-danger" data-act="reset-confirm" style="width:100%;min-height:54px;font-size:17px">リセットする</button>'
       + '<button class="btn" data-act="reset-cancel" style="width:100%;margin-top:8px;min-height:48px">キャンセル</button>'
+      + '</div></div>';
+  }
+  if(clearHistoryConfirm && state.history.length){
+    var histCount = state.history.length;
+    var histMatches = state.history.reduce(function(n,h){ return n + (h.courts ? h.courts.length : 0); }, 0);
+    html += '<div class="wish-overlay" id="clear-history-overlay"><div class="wish-card" role="dialog" aria-modal="true" aria-label="履歴一括削除の確認">'
+      + '<div style="font-size:24px;font-weight:900">履歴を一括削除しますか？</div>'
+      + '<p class="small" style="margin:12px 0 16px;line-height:1.7">履歴 <strong style="color:var(--text);font-size:16px">'+histCount+'件</strong>（'+histMatches+'試合分）をすべて削除します。削除する履歴で変動したレート・総勝敗・試合数・休憩回数も巻き戻します。インポートで引き継いだ、履歴にない勝敗数は消えません。進行中のコートはそのまま残ります。この操作は元に戻せません。</p>'
+      + '<button class="btn btn-danger" data-act="clear-history-confirm" style="width:100%;min-height:54px;font-size:17px">'+histCount+'件を削除する</button>'
+      + '<button class="btn" data-act="clear-history-cancel" style="width:100%;margin-top:8px;min-height:48px">キャンセル</button>'
       + '</div></div>';
   }
   main.innerHTML = html;
@@ -783,9 +794,10 @@ function renderPlayers(){
 
 /* ---------- History tab ---------- */
 function renderHistory(){
-  var h='<section class="card"><h2 style="margin:0;font-size:18px">履歴</h2>';
-  if(!state.history.length){ h+='<p class="small" style="margin-top:8px">まだ確定した試合がありません。</p></section>'; return h; }
-  h+='<p class="small">勝敗を間違えたときは「勝敗を修正」から反転できます。レートも自動で再計算されます。取り消すと記録とレートが戻ります。過去のスコア付き履歴はそのまま表示しています。</p>';
+  var h='<section class="card"><div class="flex"><h2 style="margin:0;font-size:18px">履歴（'+state.history.length+'件）</h2><span class="spacer"></span>'
+    + '<button class="btn btn-danger" data-act="clear-history-open" style="min-height:48px;font-size:15px" '+(state.history.length?"":"disabled")+'>履歴を一括削除（'+state.history.length+'件）</button></div>';
+  if(!state.history.length){ h+='<p class="small" style="margin-top:8px">履歴は0件です。まだ確定した試合がありません。</p></section>'; return h; }
+  h+='<p class="small">勝敗を間違えたときは「勝敗を修正」から反転できます。レートも自動で再計算されます。取り消すと記録とレートが戻ります。過去のスコア付き履歴はそのまま表示しています。試験的に登録した試合は「履歴を一括削除」でまとめて消せます（レート・総勝敗・試合数・休憩回数も履歴分だけ巻き戻ります）。</p>';
   state.history.forEach(function(hist, hi){
     var when = hist.createdAt ? new Date(hist.createdAt).toLocaleString("ja-JP") : "";
     h += '<div style="border-top:1px solid var(--border);padding-top:10px;margin-top:10px"><div class="flex"><strong>'+esc(when)+'</strong><span class="badge">'+(hist.rated?"レート戦":"非レート戦")+'</span><span class="spacer"></span><span class="small">休憩: '+(hist.rests.length? hist.rests.map(function(r){return esc(liveRef(r).name);}).join("、") : "なし")+'</span></div>';
@@ -889,6 +901,30 @@ function undoHist(histId, courtIdx){
   else hist.courts=remaining;
   save(); notify("そのコートの結果を取り消しました。");
 }
+function clearAllHistory(){
+  var count = state.history.length;
+  if(!count){ clearHistoryConfirm=false; render(); return; }
+  /* 一括削除は「全コートを取り消し」と同じ巻き戻しを全履歴に行う。
+     レートは記録済みの変動分（delta）を差し引き、総勝敗・試合数は
+     履歴にある分だけ差し引くので、インポートで引き継いだ履歴にない
+     勝敗数は残る。休憩回数は履歴1件につき1回分を差し引く
+     （undoHist が最後のコートを取り消したときと同じ扱い）。
+     参加リセットで試合数・休憩回数が既に0に戻っている分は
+     Math.max(0,…) で0未満にならない。進行中のコートには触らない。 */
+  state.history.forEach(function(hist){
+    (hist.courts||[]).forEach(function(c){
+      var aWon=histAWon(c);
+      function revert(team,delta,won){ (team||[]).forEach(function(r){ var p=playerById(r.id); if(!p) return; p.rating-=(delta||0); p.matches=Math.max(0,(p.matches||0)-1); p.wins=Math.max(0,(p.wins||0)-(won?1:0)); p.losses=Math.max(0,(p.losses||0)-(won?0:1)); p.streak=Math.max(0,(p.streak||0)-1); }); }
+      revert(c.teamA,c.deltaA,aWon); revert(c.teamB,c.deltaB,!aWon);
+    });
+    (hist.rests||[]).forEach(function(r){ var p=playerById(r.id); if(p) p.rests=Math.max(0,(p.rests||0)-1); });
+  });
+  state.history=[];
+  editingHistKey=null;
+  clearHistoryConfirm=false;
+  Object.keys(confirmArmed).forEach(function(k){ if(k.indexOf("undo-")===0) delete confirmArmed[k]; });
+  save(); notify("履歴 "+count+"件を一括削除しました。レート・総勝敗・試合数・休憩回数も履歴分だけ巻き戻しています。");
+}
 
 /* fullscreen */
 /* ホーム画面Webアプリ（standalone）で Fullscreen API を呼ぶと、iPadOS が
@@ -983,6 +1019,8 @@ function bind(){
   if(wo){ wo.addEventListener("click",function(e){ if(e.target===wo){ wishMenuId=null; render(); } }); }
   var ro=document.getElementById("reset-overlay");
   if(ro){ ro.addEventListener("click",function(e){ if(e.target===ro){ resetConfirm=false; render(); } }); }
+  var cho=document.getElementById("clear-history-overlay");
+  if(cho){ cho.addEventListener("click",function(e){ if(e.target===cho){ clearHistoryConfirm=false; render(); } }); }
   var imp=document.getElementById("import-file");
   if(imp){ imp.addEventListener("change",function(){
     var f=imp.files&&imp.files[0]; if(!f) return;
@@ -1141,6 +1179,9 @@ function handleAct(el){
     if(!confirmArmed[uk]){ confirmArmed[uk]=Date.now(); render(); setTimeout(function(){delete confirmArmed[uk]; render();},3500); return; }
     delete confirmArmed[uk]; var pp=k3.split("_"); undoHist(parseInt(pp[0],10), parseInt(pp[1],10)); render(); return;
   }
+  if(act==="clear-history-open"){ if(state.history.length){ clearHistoryConfirm=true; render(); } return; }
+  if(act==="clear-history-cancel"){ clearHistoryConfirm=false; render(); return; }
+  if(act==="clear-history-confirm"){ clearAllHistory(); render(); return; }
 }
 document.querySelectorAll("nav.bottom button").forEach(function(b){ b.addEventListener("click",function(){ tab=b.getAttribute("data-tab"); render(); window.scrollTo(0,0); }); });
 render();
