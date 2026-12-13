@@ -52,9 +52,11 @@ main.board-main{max-width:none;padding:10px 8px 96px}
 nav.bottom{position:fixed;left:0;right:0;bottom:0;background:var(--surface);border-top:1px solid var(--border);z-index:30;padding-bottom:max(env(safe-area-inset-bottom,0px),var(--bottom-padding,0px))}
 nav.bottom .inner{max-width:760px;margin:0 auto;display:grid;grid-template-columns:1fr 1fr 1fr}
 @media(min-width:900px){nav.bottom .inner{max-width:1200px}}
-nav.bottom button{background:none;border:0;padding:10px 4px 8px;font-weight:800;font-size:14px;color:var(--dim);display:flex;flex-direction:column;align-items:center;gap:2px;min-height:60px}
-nav.bottom button.active{color:var(--accent)}
-nav.bottom .ico{font-size:20px;line-height:1}
+nav.bottom button{background:none;border:0;padding:10px 4px 8px;font-weight:800;font-size:14px;color:#767676;display:flex;flex-direction:column;align-items:center;gap:2px;min-height:60px;transition:background-color .15s,color .15s}
+nav.bottom .ico{font-size:20px;line-height:1;filter:grayscale(1);opacity:.5}
+/* 選択中タブは濃い緑の色面＋白文字＋上端の黄色バーで一目で分かるように */
+nav.bottom button.active{background:var(--accent);color:#ffffff;box-shadow:inset 0 4px 0 var(--shuttle)}
+nav.bottom button.active .ico{filter:none;opacity:1}
 #app.fs nav.bottom{display:none}
 .card{background:#ffffff;border:1px solid var(--border);border-radius:18px;padding:16px;box-shadow:none;margin-bottom:14px}
 .btn{border:0;border-radius:12px;padding:10px 16px;font-weight:800;background:var(--surface-2);color:var(--text)}
@@ -78,7 +80,8 @@ input:focus{border-color:var(--accent)}
 .pname{font-weight:800;word-break:break-all;line-height:1.15}
 .male{color:var(--male)} .female{color:var(--female)}
 .on-dark.male{color:var(--male-bright)} .on-dark.female{color:var(--female-bright)}
-/* live courts — sketch board: white, divider lines only, no cards */
+/* live courts — sketch board: divider lines, no cards; each court pane
+   carries a pale tint (see .pane-tint-*) so its vertical pair reads as one match */
 .namebtn{background:none;border:0;text-align:left;padding:4px 6px;border-radius:10px;color:inherit;width:100%;-webkit-touch-callout:none;-webkit-user-select:none;user-select:none;touch-action:manipulation}
 .namebtn.selected{background:var(--shuttle);color:#422006!important;box-shadow:0 0 0 3px var(--shuttle)}
 .namebtn.selected .pname{color:#422006!important}
@@ -89,6 +92,13 @@ main.board-main .board{min-height:calc(100dvh - 230px)}
 .board-courts{display:flex;flex:1;min-height:0;min-width:0;width:100%;max-width:100%}
 .pane{flex:1 1 0;min-width:0;display:flex;flex-direction:column;border-left:2px solid #111;background:#fff;color:#111}
 .pane:first-child{border-left:0}
+/* コートごとの薄い色面。縦に並ぶペアがどのコートの試合か一目で分かるように、
+   コート全体を色で区切る。男女の名前色（青／赤）と勝ち選択の黄色が
+   埋もれない薄さにして、3面以上はこの4色を循環する。 */
+.pane.pane-tint-0{background:#e6f3ec}
+.pane.pane-tint-1{background:#fdeede}
+.pane.pane-tint-2{background:#e8eefb}
+.pane.pane-tint-3{background:#f2eaf9}
 .pane.waiting{color:#111}
 .wait-reason,.wait-note{font-weight:900;color:#111;line-height:1.65;max-width:94%;margin:0}
 .wait-note{color:#222}
@@ -120,7 +130,7 @@ main.board-main .board{min-height:calc(100dvh - 230px)}
 .winbtn .win-ico{font-size:.9em;line-height:1}
 .team-block.won .winbtn{box-shadow:0 0 0 3px var(--shuttle);background:var(--shuttle);color:#422006;border-color:#d9a400}
 .vs-row{display:flex;align-items:center;justify-content:center;gap:14px;padding:2px 4px;width:100%}
-.vs-row::before,.vs-row::after{content:"";flex:1;border-top:2px solid #ddd}
+.vs-row::before,.vs-row::after{content:"";flex:1;border-top:2px solid rgba(0,0,0,.22)}
 .vs-row span{font-weight:900;font-size:clamp(18px,2.6vw,30px);letter-spacing:.14em;color:#111;text-align:center}
 .pane-foot{display:flex;align-items:center;gap:10px;padding:8px 16px 16px}
 .pane-foot .tie-note{color:var(--danger);font-weight:700;font-size:12px}
@@ -187,7 +197,7 @@ main.board-main .board{min-height:calc(100dvh - 230px)}
 #app.fs{background:#fff}
 #app.fs main{background:#fff;position:relative}
 #app.fs .board{background:#fff}
-#app.fs .pane{background:#fff;min-height:0}
+#app.fs .pane{min-height:0}
 #app.fs .pane-title{font-size:24px;line-height:1.15}
 #app.fs .pane-head{padding:4px 10px 0;gap:8px;flex:0 0 auto;flex-wrap:nowrap}
 #app.fs .pane-tools{flex-wrap:nowrap}
@@ -480,7 +490,7 @@ function playerMatchesSearch(p){ return !searchKana || firstKanaKey(p.name)===se
 function searchKanaLabel(){ return searchKana==="other" ? "その他" : searchKana; }
 
 function render(){
-  document.querySelectorAll("nav.bottom button").forEach(function(b){ b.classList.toggle("active", b.getAttribute("data-tab")===tab); });
+  document.querySelectorAll("nav.bottom button").forEach(function(b){ var on=b.getAttribute("data-tab")===tab; b.classList.toggle("active", on); if(on) b.setAttribute("aria-current","page"); else b.removeAttribute("aria-current"); });
   var main = document.getElementById("main");
   main.classList.toggle("board-main", tab==="match" && state.liveCourts.length>0);
   var html = "";
@@ -664,6 +674,9 @@ function renderMatch(){
   h += '</div></section></div>';
   return h;
 }
+/* コート番号で色を決める（コート1=薄い青緑、2=薄い暖色、以降4色を循環）。
+   待機中のコートにも同じ色を付け、生成されても色が変わらないようにする。 */
+function paneTintClass(lc){ return "pane-tint-"+(((lc.court-1)%4+4)%4); }
 function paneToolsHtml(lc){
   return '<span class="pane-tools"><span class="tiny-seg" role="group" aria-label="コート'+lc.court+'のレート設定"><button data-act="court-rated" data-court="'+lc.court+'" data-rated="1" class="'+(lc.rated?"sel-yellow":"")+'">レート戦</button><button data-act="court-rated" data-court="'+lc.court+'" data-rated="0" class="'+(!lc.rated?"sel":"")+'">非レート</button></span>'
     + '<button class="tiny-btn" data-act="reshuffle" data-court="'+lc.court+'">🔀 作り直す</button></span>';
@@ -680,7 +693,7 @@ function courtCardHtml(lc, nameStyle, namePx, winW){
     t+='<button class="winbtn" data-act="winner" data-court="'+lc.court+'" data-side="'+side+'" aria-pressed="'+(won?"true":"false")+'" style="width:'+winW+'px;font-size:'+winPx+'px">'+(won?'<span class="win-ico" aria-hidden="true">🏆</span>':'')+'<span class="win-label">勝ち</span></button></div>';
     return t;
   }
-  var h='<section class="pane" aria-label="コート'+lc.court+'"><div class="pane-head"><span class="pane-title">コート'+lc.court+'</span>'+paneToolsHtml(lc)+'</div>'
+  var h='<section class="pane '+paneTintClass(lc)+'" aria-label="コート'+lc.court+'"><div class="pane-head"><span class="pane-title">コート'+lc.court+'</span>'+paneToolsHtml(lc)+'</div>'
     + '<div class="pane-body">'
     + teamHtml(lc.teamA, decided&&aWon, decided&&!aWon, "a")
     + '<div class="vs-row" aria-hidden="true"><span>VS</span></div>'
@@ -694,7 +707,7 @@ function courtCardHtml(lc, nameStyle, namePx, winW){
 function waitingCardHtml(lc, namePx){
   var waitPx = isFs ? Math.max(26, Math.min(44, Math.round((namePx||96)/3)))
                     : Math.max(17, Math.min(26, Math.round((namePx||60)/3)));
-  return '<section class="pane waiting" aria-label="コート'+lc.court+'（待機中）"><div class="pane-head"><span class="pane-title">コート'+lc.court+'</span>'
+  return '<section class="pane waiting '+paneTintClass(lc)+'" aria-label="コート'+lc.court+'（待機中）"><div class="pane-head"><span class="pane-title">コート'+lc.court+'</span>'
     + '<span class="pane-tools"><span class="tiny-seg" role="group" aria-label="コート'+lc.court+'のレート設定"><button data-act="court-rated" data-court="'+lc.court+'" data-rated="1" class="'+(lc.rated?"sel-yellow":"")+'">レート戦</button><button data-act="court-rated" data-court="'+lc.court+'" data-rated="0" class="'+(!lc.rated?"sel":"")+'">非レート</button></span></span></div>'
     + '<div class="pane-body"><div style="flex:1;display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;padding:12px 10px;gap:'+(isFs?'18px':'10px')+'"><div style="font-size:'+(isFs?'clamp(44px,5.6vw,68px)':'clamp(24px,3.4vw,40px)')+';font-weight:900;color:#555;line-height:1.15">⏳ 待機中</div>'
     + (lc.waitReason?'<p class="wait-reason" style="font-size:'+waitPx+'px">'+esc(lc.waitReason)+'</p>':"")
