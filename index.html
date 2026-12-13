@@ -110,6 +110,10 @@ main.board-main .board{min-height:calc(100dvh - 230px)}
 .tiny-seg button.sel{background:#111;color:#fff}
 .tiny-seg button.sel-yellow{background:var(--shuttle);color:#422006}
 .tiny-btn{border:1px solid #ccc;background:#fff;border-radius:999px;font-size:11px;font-weight:800;color:#555;padding:3px 10px;min-height:26px;line-height:1}
+/* 初心者がいる試合の自動エンジョイ表示。レート戦/非レート切替の代わりに
+   出し、切替できないこととエンジョイ扱いであることが一目で分かるようにする。 */
+.enjoy-pill{display:inline-flex;align-items:center;background:var(--accent);color:#fff;border-radius:999px;font-weight:900;padding:5px 14px;font-size:13px;white-space:nowrap;line-height:1.2}
+#app.fs .enjoy-pill{font-size:16px;padding:7px 16px;min-height:36px}
 .pane-body{flex:1;min-height:0;min-width:0;display:flex;flex-direction:column;padding:4px 16px 0}
 .team-block{flex:1;min-height:0;min-width:0;max-width:100%;display:flex;flex-direction:row;align-items:center;justify-content:center;gap:8px;padding:10px;position:relative;border-radius:16px;border:3px solid transparent;width:100%}
 .team-block.won{background:#fff3a6;border-color:#d9a400}
@@ -256,15 +260,100 @@ function pairKey(a,b){ return a<b ? a+"-"+b : b+"-"+a; }
 function matchupKey(a1,a2,b1,b2){ var p=pairKey(a1,a2), q=pairKey(b1,b2); return p<q ? p+"|"+q : q+"|"+p; }
 function uid(){ return Date.now().toString(36)+Math.random().toString(36).slice(2,7); }
 
-function defaultState(){ return { players:[], courts:2, liveCourts:[], history:[], nextId:1, nextHistId:1, startRated:true }; }
+function defaultState(){ return { players:[], courts:2, liveCourts:[], history:[], nextId:1, nextHistId:1, startRated:true, beginnerMode:true, sessionId:1, enjoyMigrated:true }; }
 function histAWon(c){ if(c && c.winner) return c.winner==="A"; if(c && c.scoreA!=null && c.scoreB!=null) return c.scoreA>c.scoreB; return false; }
+/* 初心者モード導入時の移行: 既存の総勝敗（wins/losses）はガチ戦績として扱い、
+   履歴にある非レート戦の勝敗だけをエンジョイ戦績へ移す。インポートで
+   引き継いだ履歴にない勝敗数はガチ側に残る。enjoyMigrated フラグで
+   二重移行を防ぐ（エクスポート→インポートでも再移行しない）。 */
+function normalizeState(s){
+  if(!s || !Array.isArray(s.players)) return defaultState();
+  /* インポートJSONや保存データの数値フィールドは必ず数値に寄せる。
+     文字列のまま画面へ埋め込むとHTMLとして解釈されうるため、
+     表示に使う値はここで型を確定させる */
+  function num(v, def){ var n=Number(v); return isFinite(n) ? n : (def||0); }
+  function int(v, def){ return Math.round(num(v, def)); }
+  function ref(r){
+    r=(r && typeof r==="object") ? r : {};
+    return { id:int(r.id), name:String(r.name==null?"":r.name), beginner:!!r.beginner,
+             gender:(r.gender==="male"||r.gender==="female") ? r.gender : null,
+             rating:int(r.rating, 1500) };
+  }
+  function refList(list){ return Array.isArray(list) ? list.map(ref) : []; }
+  var hadEnjoy = s.players.some(function(p){ return p && (p.enjoyWins!==undefined || p.enjoyLosses!==undefined); });
+  s.players = s.players.filter(function(p){ return p && typeof p==="object"; }).map(function(p){
+    return {
+      id:int(p.id), name:String(p.name==null?"":p.name),
+      gender:(p.gender==="male"||p.gender==="female") ? p.gender : null,
+      rating:int(p.rating, 1500), beginner:!!p.beginner, admin:!!p.admin,
+      active:!!p.active, matches:Math.max(0,int(p.matches)),
+      wins:Math.max(0,int(p.wins)), losses:Math.max(0,int(p.losses)),
+      enjoyWins:Math.max(0,int(p.enjoyWins)), enjoyLosses:Math.max(0,int(p.enjoyLosses)),
+      enjoyDuty:Math.max(0,int(p.enjoyDuty)), rests:Math.max(0,int(p.rests)),
+      restWish:!!p.restWish, joinBias:num(p.joinBias), streak:Math.max(0,int(p.streak)),
+      test:!!p.test
+    };
+  });
+  if(!Array.isArray(s.liveCourts)) s.liveCourts=[];
+  s.liveCourts = s.liveCourts.filter(function(lc){ return lc && typeof lc==="object"; }).map(function(lc){
+    return {
+      court:Math.max(1,int(lc.court,1)), status:(lc.status==="playing" ? "playing" : "waiting"),
+      rated:!!lc.rated, teamA:refList(lc.teamA), teamB:refList(lc.teamB),
+      prevMembers:Array.isArray(lc.prevMembers) ? lc.prevMembers.map(function(x){return int(x);}) : [],
+      waitReason:(lc.waitReason==null ? null : String(lc.waitReason)),
+      forcedWish:Array.isArray(lc.forcedWish) ? lc.forcedWish.map(function(x){return int(x);}) : []
+    };
+  });
+  if(!Array.isArray(s.history)) s.history=[];
+  s.history = s.history.filter(function(h){ return h && typeof h==="object"; }).map(function(h){
+    return {
+      id:int(h.id), rated:!!h.rated, enjoy:(h.enjoy===undefined ? !h.rated : !!h.enjoy), autoEnjoy:!!h.autoEnjoy,
+      sessionId:(h.sessionId===undefined ? undefined : int(h.sessionId,1)),
+      createdAt:(h.createdAt==null ? null : String(h.createdAt)),
+      courts:(Array.isArray(h.courts) ? h.courts : []).filter(function(c){ return c && typeof c==="object"; }).map(function(c){
+        return {
+          teamA:refList(c.teamA), teamB:refList(c.teamB),
+          winner:(c.winner==="A"||c.winner==="B") ? c.winner : null,
+          scoreA:(c.scoreA==null ? null : int(c.scoreA)),
+          scoreB:(c.scoreB==null ? null : int(c.scoreB)),
+          deltaA:int(c.deltaA), deltaB:int(c.deltaB),
+          beginnerMatch:!!c.beginnerMatch,
+          dutyIds:Array.isArray(c.dutyIds) ? c.dutyIds.map(function(x){return int(x);}) : []
+        };
+      }),
+      rests:refList(h.rests), warning:null
+    };
+  });
+  s.courts = Math.max(1, Math.min(6, int(s.courts, 2) || 2));
+  s.beginnerMode = s.beginnerMode===undefined ? true : !!s.beginnerMode;
+  s.sessionId = Math.max(1, int(s.sessionId, 1) || 1);
+  s.nextId = Math.max(int(s.nextId), s.players.reduce(function(m,p){return Math.max(m,p.id);},0)+1);
+  s.nextHistId = Math.max(int(s.nextHistId), s.history.reduce(function(m,h){return Math.max(m,h.id);},0)+1);
+  if(!s.enjoyMigrated){
+    if(!hadEnjoy){
+      var byId={}; s.players.forEach(function(p){ byId[p.id]=p; });
+      s.history.forEach(function(hist){
+        if(hist.enjoy===undefined) hist.enjoy=!hist.rated;
+        if(hist.rated) return;
+        (hist.courts||[]).forEach(function(c){
+          var aWon=histAWon(c);
+          [[c.teamA,aWon],[c.teamB,!aWon]].forEach(function(pair){
+            (pair[0]||[]).forEach(function(r){
+              var p=byId[r.id]; if(!p) return;
+              if(pair[1]){ p.wins=Math.max(0,p.wins-1); p.enjoyWins+=1; }
+              else { p.losses=Math.max(0,p.losses-1); p.enjoyLosses+=1; }
+            });
+          });
+        });
+      });
+    }
+    s.enjoyMigrated=true;
+  }
+  return s;
+}
 function load(){
-  try{ var raw = localStorage.getItem(LS_KEY); if(!raw) return defaultState(); var s = JSON.parse(raw); if(!s || !Array.isArray(s.players)) return defaultState();
-    s.players.forEach(function(p){ if(p.restWish===undefined) p.restWish=false; if(p.joinBias===undefined) p.joinBias=0; if(p.streak===undefined) p.streak=0; if(p.gender===undefined) p.gender=null; if(p.test===undefined) p.test=false; });
-    if(!Array.isArray(s.liveCourts)) s.liveCourts=[]; if(!Array.isArray(s.history)) s.history=[];
-    if(!s.courts) s.courts=2;
-    return s;
-  }catch(e){ return defaultState(); }
+  try{ var raw = localStorage.getItem(LS_KEY); if(!raw) return defaultState(); return normalizeState(JSON.parse(raw)); }
+  catch(e){ return defaultState(); }
 }
 var state = load();
 function save(){ try{ localStorage.setItem(LS_KEY, JSON.stringify(state)); }catch(e){} }
@@ -274,7 +363,8 @@ function liveRef(r){ var p = playerById(r.id); if(p) return refOf(p); return r; 
 function effMatches(p){ return (p.matches||0) + (p.joinBias||0); }
 function priorityScore(p){ var s = effMatches(p); if((p.streak||0)>=2) s += 3; else if((p.streak||0)===1) s += 0; return s; }
 function byPriority(a,b){ return priorityScore(a)-priorityScore(b) || (b.rests-a.rests) || (a.rating-b.rating) || (a.id-b.id); }
-function toCand(p){ return {id:p.id, rating:p.rating, matches:p.matches, rests:p.rests, admin:!!p.admin, beginner:!!p.beginner, restWish:!!p.restWish, joinBias:p.joinBias||0, streak:p.streak||0, _p:p}; }
+function toCand(p){ return {id:p.id, rating:p.rating, matches:p.matches, rests:p.rests, admin:!!p.admin, beginner:!!p.beginner, restWish:!!p.restWish, joinBias:p.joinBias||0, streak:p.streak||0, enjoyDuty:p.enjoyDuty||0, _p:p}; }
+function isBeginnerMode(){ return state.beginnerMode!==false; }
 function pastSets(){
   var pairs=new Set(), mus=new Set();
   var rows = state.history.slice(0,30);
@@ -336,18 +426,27 @@ function arrangeCourts(playing,ps,ms){
 }
 
 /* --- selection with rest-wish handling --- */
-function chooseForSpots(poolCands, spots, activePlayers){
+/* 出場優先度の段階: 0=通常、1=初心者の連続出場制限（3試合目になるので
+   休憩優先）、2=休憩希望。段階が小さい人から選ぶので、制限・希望の人は
+   人数が足りないときだけ出場する（「原則」の扱い）。 */
+function candTier(c, beginnerCap){
+  if(c.restWish) return 2;
+  if(beginnerCap && c.beginner && (c.streak||0)>=2) return 1;
+  return 0;
+}
+function chooseForSpots(poolCands, spots, activePlayers, opts){
   // poolCands: Cand[] . Returns {chosen, restingPool, forcedWish:[]}
-  var nonWish = poolCands.filter(function(c){return !c.restWish;}).sort(byPriority);
-  var wish = poolCands.filter(function(c){return c.restWish;}).sort(byPriority);
-  var ordered = nonWish.concat(wish);
+  var beginnerCap = !!(opts && opts.beginnerCap);
+  var ordered = poolCands.slice().sort(function(a,b){
+    return candTier(a,beginnerCap)-candTier(b,beginnerCap) || byPriority(a,b);
+  });
   var chosen = ordered.slice(0, spots);
   var restPool = ordered.slice(spots);
   // Admin rule
   var adminCount = activePlayers.filter(function(p){return p.admin;}).length;
   if(restPool.length>0 && adminCount>=2 && !restPool.some(function(c){return c.admin;})){
     var adminIn = chosen.filter(function(c){return c.admin;}).sort(function(a,b){return effMatches(b)-effMatches(a)||a.id-b.id;})[0];
-    var outCand = restPool.filter(function(c){return !c.admin;}).sort(function(a,b){return effMatches(a)-effMatches(b)||b.rests-a.rests||a.id-b.id;})[0];
+    var outCand = restPool.filter(function(c){return !c.admin;}).sort(function(a,b){return candTier(a,beginnerCap)-candTier(b,beginnerCap)||effMatches(a)-effMatches(b)||b.rests-a.rests||a.id-b.id;})[0];
     if(adminIn && outCand){
       chosen = chosen.filter(function(c){return c.id!==adminIn.id;}).concat([outCand]);
       restPool = restPool.filter(function(c){return c.id!==outCand.id;}).concat([adminIn]);
@@ -357,6 +456,163 @@ function chooseForSpots(poolCands, spots, activePlayers){
   // Clear wish for those who actually get to rest in this generation
   restPool.forEach(function(c){ if(c.restWish){ var p=playerById(c.id); if(p){ p.restWish=false; c.restWish=false; } } });
   return {chosen:chosen, resting:restPool, forcedWish:forcedWish};
+}
+
+/* ---------- 初心者モード（調整案） ----------
+   経験者は初心者が敵にいると手加減するため、その試合の勝敗でレートを
+   動かすと正確でなくなる。そこで:
+   1) 初心者が1人でもいる試合は自動でエンジョイ（非レート）。勝敗は
+      ガチ総勝敗と分けてエンジョイ戦績に記録する。
+   2) 2面以上で参加中初心者が2人以上、かつ試合数が経験者平均+1以内の
+      初心者が2人以上いるとき、コート2をエンジョイコートとして初心者を
+      優先配置し（最大4人、不足分は経験者）、もう1面は経験者のみ優先。
+      経験者の不足分は本日のエンジョイ出場回数が少ない人から入れて
+      手加減役の負担を均等化する。初心者の試合数が進んで条件を満たさ
+      ない回は通常生成に戻し、経験者が試合数を追いつけるようにする
+      （ただし初心者は1面に寄せる）。
+   3) 1面の日、または初心者が1人だけの日は、初心者の連続出場を原則
+      2試合までにする（candTier の段階1）。 */
+function beginnerStats(active){
+  var begs=active.filter(function(p){return p.beginner;});
+  var exps=active.filter(function(p){return !p.beginner;});
+  var expAvg = exps.length ? exps.reduce(function(s,p){return s+effMatches(p);},0)/exps.length : null;
+  var eligible = expAvg===null ? 0 : begs.filter(function(p){return effMatches(p)<=expAvg+1;}).length;
+  return {begs:begs, exps:exps, expAvg:expAvg, eligible:eligible};
+}
+function enjoyCourtActive(active, playableCourts){
+  if(!isBeginnerMode() || playableCourts<2 || active.length<8) return false;
+  var st=beginnerStats(active);
+  return st.begs.length>=2 && st.eligible>=2;
+}
+function courtHasBeginner(lc){
+  if(!lc) return false;
+  return lc.teamA.concat(lc.teamB).some(function(r){ var p=playerById(r.id); return p ? !!p.beginner : !!r.beginner; });
+}
+/* 実際にレートが動くかどうか。初心者モードONで初心者がいるコートは、
+   lc.rated の設定にかかわらず自動エンジョイ（非レート）になる。
+   lc.rated 自体は保持するので、入れ替えで初心者がいなくなれば
+   元のレート戦/非レート設定に戻る。 */
+function effectiveRated(lc){
+  return !!lc.rated && !(isBeginnerMode() && courtHasBeginner(lc));
+}
+function byDuty(a,b){ return (a.enjoyDuty||0)-(b.enjoyDuty||0) || byPriority(a,b); }
+/* ガチコートの経験者は、試合数の公平さを優先しつつ、同程度なら
+   エンジョイ出場が多い人を優先する（手加減役の分、ガチで本気で
+   打てる時間を回し、エンジョイ出場が少ない人を次のエンジョイ用に残す） */
+function byGachiPriority(a,b){
+  var sa=priorityScore(a)-(a.enjoyDuty||0)*0.4;
+  var sb=priorityScore(b)-(b.enjoyDuty||0)*0.4;
+  return sa-sb || (b.enjoyDuty||0)-(a.enjoyDuty||0)
+    || (b.rests-a.rests) || (a.rating-b.rating) || (a.id-b.id);
+}
+/* エンジョイコートの4人を選ぶ（副作用なし）。
+   優先順: 試合数が進みすぎていない初心者 → 経験者（エンジョイ出場が
+   少ない順。2連戦以上の人は後回し）→ 試合数が進んだ初心者 →
+   休憩希望の経験者 → 休憩希望の初心者。
+   試合数が進んだ初心者は、経験者で埋められる回は休憩に回して
+   経験者が試合数を追いつけるようにする。 */
+function selectEnjoyCourt(pool, active){
+  var st=beginnerStats(active), expAvg=st.expAvg;
+  function eligible(c){ return expAvg!==null && effMatches(c)<=expAvg+1; }
+  var cats=[
+    pool.filter(function(c){return c.beginner && !c.restWish && eligible(c);}).sort(byPriority),
+    pool.filter(function(c){return !c.beginner && !c.restWish;}).sort(function(a,b){
+      return ((a.streak||0)>=2?1:0)-((b.streak||0)>=2?1:0) || byDuty(a,b);
+    }),
+    pool.filter(function(c){return c.beginner && !c.restWish && !eligible(c);}).sort(byPriority),
+    pool.filter(function(c){return !c.beginner && c.restWish;}).sort(byDuty),
+    pool.filter(function(c){return c.beginner && c.restWish;}).sort(byPriority)
+  ];
+  var chosen=[];
+  cats.forEach(function(cat){ cat.forEach(function(c){ if(chosen.length<4) chosen.push(c); }); });
+  return chosen;
+}
+/* ガチコート用: 経験者を優先し、足りないときだけ初心者を入れる。
+   休憩希望は初心者回避より優先する（希望者は人数不足のときだけ出場）。 */
+function selectExperiencedFirst(pool, spots){
+  var cats=[
+    pool.filter(function(c){return !c.beginner && !c.restWish;}).sort(byGachiPriority),
+    pool.filter(function(c){return c.beginner && !c.restWish;}).sort(byPriority),
+    pool.filter(function(c){return !c.beginner && c.restWish;}).sort(byGachiPriority),
+    pool.filter(function(c){return c.beginner && c.restWish;}).sort(byPriority)
+  ];
+  var chosen=[];
+  cats.forEach(function(cat){ cat.forEach(function(c){ if(chosen.length<spots) chosen.push(c); }); });
+  return chosen;
+}
+/* 通常生成の回（エンジョイコートを作らない回）でも、初心者が入る
+   コートの経験者はエンジョイ出場の少ない人から入れる。誰が出場するか
+   （初心者が入るかどうか）は従来の優先度で決め、経験者の顔ぶれだけを
+   負担均等化の観点で入れ替える。初心者が入らない回はガチとして、
+   エンジョイ出場の多い経験者を優先する。 */
+function selectMixedCourt(pool, active, beginnerCap){
+  var wishIds={};
+  pool.forEach(function(c){ if(c.restWish) wishIds[c.id]=true; });
+  var base=chooseForSpots(pool, 4, active, {beginnerCap:beginnerCap});
+  var begChosen=base.chosen.filter(function(c){return c.beginner;});
+  var expSlots=4-begChosen.length;
+  var expPool=pool.filter(function(c){return !c.beginner && candTier(c,beginnerCap)===0;});
+  var chosen=base.chosen;
+  if(expPool.length>=expSlots){
+    if(begChosen.length){
+      expPool.sort(function(a,b){
+        return ((a.streak||0)>=2?1:0)-((b.streak||0)>=2?1:0) || byDuty(a,b);
+      });
+    } else {
+      expPool.sort(byGachiPriority);
+    }
+    chosen=begChosen.concat(expPool.slice(0,expSlots));
+    chosen=applyAdminSwap(chosen, pool, active, function(out,cand){ return !!cand.beginner===!!out.beginner; });
+  }
+  /* chooseForSpots が休憩扱いで消した休憩希望のうち、最終的に出場する
+     人の分は戻す（人数不足で出場する人の希望は残す従来の扱い） */
+  chosen.forEach(function(c){
+    if(wishIds[c.id]){ c.restWish=true; var p=playerById(c.id); if(p) p.restWish=true; }
+  });
+  return chosen;
+}
+/* 管理者休憩ルール（管理者が複数いて休憩枠があるとき、1人は必ず休憩）を
+   コートの役割を壊さない範囲で適用する。preserve(adminOut, cand) が
+   true の入れ替えだけ行う（エンジョイコートは初心者数を保つ、など）。 */
+function applyAdminSwap(chosen, pool, active, preserve){
+  var rest=pool.filter(function(c){return chosen.indexOf(c)<0;});
+  var adminCount=active.filter(function(p){return p.admin;}).length;
+  if(!rest.length || adminCount<2 || rest.some(function(c){return c.admin;})) return chosen;
+  var adminsIn=chosen.filter(function(c){return c.admin;}).sort(function(a,b){return effMatches(b)-effMatches(a)||a.id-b.id;});
+  var cands=rest.filter(function(c){return !c.admin;}).sort(function(a,b){
+    return candTier(a,false)-candTier(b,false) || byPriority(a,b);
+  });
+  for(var i=0;i<adminsIn.length;i++){
+    for(var j=0;j<cands.length;j++){
+      if(preserve(adminsIn[i], cands[j])){
+        return chosen.map(function(c){ return c.id===adminsIn[i].id ? cands[j] : c; });
+      }
+    }
+  }
+  return chosen;
+}
+function clearRestWishes(pool, chosen){
+  pool.forEach(function(c){
+    if(chosen.indexOf(c)<0 && c.restWish){
+      var p=playerById(c.id); if(p) p.restWish=false; c.restWish=false;
+    }
+  });
+}
+/* 出場者 chosen を numGroups コート分に分ける。初心者は1つのコートに
+   寄せ（最大4人）、不足分はエンジョイ出場の少ない経験者で埋める。
+   初心者がいない残りは従来の arrangeCourts でレートの近さ・繰り返し
+   回避を最適化する。 */
+function partitionBeginnerGroups(chosen, numGroups, ps, ms){
+  if(numGroups<=1) return [chosen];
+  var begs=chosen.filter(function(c){return c.beginner;}).sort(byPriority);
+  if(!begs.length) return arrangeCourts(chosen, ps, ms).map(function(c){return c.teamA.concat(c.teamB);});
+  var first=begs.slice(0,4);
+  var exps=chosen.filter(function(c){return !c.beginner;}).sort(function(a,b){
+    return ((a.streak||0)>=2?1:0)-((b.streak||0)>=2?1:0) || byDuty(a,b);
+  });
+  first=first.concat(exps.slice(0, 4-first.length));
+  var remaining=chosen.filter(function(c){return first.indexOf(c)<0;});
+  return [first].concat(partitionBeginnerGroups(remaining, numGroups-1, ps, ms));
 }
 
 function playingElsewhereIds(exceptCourt){
@@ -383,8 +639,37 @@ function attemptGenerateCourt(courtNo, opts){
   var active = state.players.filter(function(p){return p.active;});
   var pool = active.filter(function(p){return !elsewhere.has(p.id);}).map(toCand);
   if(pool.length<4) return park(WAIT_PLAYERS);
-  var res = chooseForSpots(pool, 4, active);
-  var chosen = res.chosen;
+  var playable = Math.min(state.liveCourts.length || state.courts, Math.floor(active.length/4));
+  var stats = beginnerStats(active);
+  var otherHasBeginner = state.liveCourts.some(function(lc){
+    return lc.court!==courtNo && lc.status==="playing" && courtHasBeginner(lc);
+  });
+  var chosen;
+  if(!isBeginnerMode()){
+    chosen = chooseForSpots(pool, 4, active).chosen;
+  } else if(enjoyCourtActive(active, playable) && courtNo===2){
+    /* エンジョイコート（コート2）: 初心者を優先配置し、不足分は
+       エンジョイ出場回数の少ない経験者で埋める */
+    chosen = selectEnjoyCourt(pool, active);
+    chosen = applyAdminSwap(chosen, pool, active, function(out,cand){ return !!cand.beginner===!!out.beginner; });
+    clearRestWishes(pool, chosen);
+  } else if(playable>=2 && (enjoyCourtActive(active, playable) || otherHasBeginner || !pool.some(function(c){return c.beginner;}))){
+    /* ガチコート: 経験者のみ優先。エンジョイコートが待機中でも初心者は
+       そちらに残す。通常生成の回でも、他のコートに初心者がいる間は
+       初心者を1面に寄せるためこちらには入れない */
+    chosen = selectExperiencedFirst(pool, 4);
+    chosen = applyAdminSwap(chosen, pool, active, function(out,cand){ return !cand.beginner || !!out.beginner; });
+    clearRestWishes(pool, chosen);
+  } else if(playable>=2){
+    /* 通常生成の回（初心者の試合数が進んだ回・初心者1人の日など）。
+       初心者が入るコートの経験者はエンジョイ出場の少ない人から入れる。
+       初心者1人の日は連続出場を原則2試合まで */
+    chosen = selectMixedCourt(pool, active, stats.begs.length===1);
+  } else {
+    /* 1面の日は初心者の連続出場を原則2試合まで */
+    chosen = chooseForSpots(pool, 4, active, {beginnerCap:true}).chosen;
+  }
+  var res = { chosen:chosen, forcedWish:chosen.filter(function(c){return c.restWish;}) };
   if(!force && prevMembers.length>0 && elsewhere.size>0){
     var overlap = chosen.filter(function(c){return prevMembers.indexOf(c.id)>=0;}).length;
     if(overlap>=3){
@@ -403,10 +688,27 @@ function upsertCourt(lc){
   state.liveCourts.sort(function(a,b){return a.court-b.court;});
 }
 function refillCourts(freedCourt){
-  var waiting = state.liveCourts.filter(function(lc){return lc.court!==freedCourt && lc.status==="waiting";}).sort(function(a,b){return a.court-b.court;});
+  var waiting = state.liveCourts.filter(function(lc){return lc.status==="waiting";});
+  if(isBeginnerMode()){
+    /* エンジョイコート（コート2）を先に生成する。先にガチコートを
+       生成するとエンジョイ出場の少ない経験者がガチ側に取られ、
+       負担均等化が崩れるため。通常生成の回も、初心者がコート2に
+       寄ってコート1がガチになる順序でそろえる */
+    waiting.sort(function(a,b){
+      return (a.court===2?0:1)-(b.court===2?0:1) || a.court-b.court;
+    });
+  } else {
+    /* 従来どおり: 待機していたコートを先に、空いたコートを最後に */
+    waiting.sort(function(a,b){
+      return (a.court===freedCourt?1:0)-(b.court===freedCourt?1:0) || a.court-b.court;
+    });
+  }
   waiting.forEach(function(lc){ attemptGenerateCourt(lc.court,{force:false,prevMembers:lc.prevMembers||[],rated:lc.rated}); });
-  var freed=null; state.liveCourts.forEach(function(lc){ if(lc.court===freedCourt) freed=lc; });
-  if(freed && freed.status==="waiting") attemptGenerateCourt(freedCourt,{force:false,prevMembers:freed.prevMembers||[],rated:freed.rated});
+  /* 先に生成したコートがメンバーを取ったことで、待機のままだった
+     コートが生成できるようになる場合があるので、もう一度だけ試す */
+  state.liveCourts.filter(function(lc){return lc.status==="waiting";}).forEach(function(lc){
+    attemptGenerateCourt(lc.court,{force:false,prevMembers:lc.prevMembers||[],rated:lc.rated});
+  });
 }
 /* 途中参加の扱い: 途中参加した人の試合数は、参加中メンバー（本人を除く）の
    平均試合数より1少ない数として扱う。平均は各自の「扱い上の試合数」
@@ -548,7 +850,7 @@ function render(){
     var activeCount = state.players.filter(function(p){return p.active;}).length;
     html += '<div class="wish-overlay" id="reset-overlay"><div class="wish-card" role="dialog" aria-modal="true" aria-label="参加リセットの確認">'
       + '<div style="font-size:24px;font-weight:900">参加をリセットしますか？</div>'
-      + '<p class="small" style="margin:12px 0 16px;line-height:1.7">参加中の'+activeCount+'人を全員「離脱中」に戻し、全員の試合数・休憩回数も0に戻します。総勝敗（これまでの勝ち負けの合計）・メンバー・レート・履歴はそのまま残ります。'+(state.liveCourts.length?'進行中の組み合わせはクリアされます。':'')+'</p>'
+      + '<p class="small" style="margin:12px 0 16px;line-height:1.7">参加中の'+activeCount+'人を全員「離脱中」に戻し、全員の試合数・休憩回数・本日のエンジョイ出場回数も0に戻します。ガチ／エンジョイ戦績（これまでの勝ち負けの合計）・メンバー・レート・履歴はそのまま残ります。'+(state.liveCourts.length?'進行中の組み合わせはクリアされます。':'')+'</p>'
       + '<button class="btn btn-danger" data-act="reset-confirm" style="width:100%;min-height:54px;font-size:17px">リセットする</button>'
       + '<button class="btn" data-act="reset-cancel" style="width:100%;margin-top:8px;min-height:48px">キャンセル</button>'
       + '</div></div>';
@@ -558,7 +860,7 @@ function render(){
     var histMatches = state.history.reduce(function(n,h){ return n + (h.courts ? h.courts.length : 0); }, 0);
     html += '<div class="wish-overlay" id="clear-history-overlay"><div class="wish-card" role="dialog" aria-modal="true" aria-label="履歴一括削除の確認">'
       + '<div style="font-size:24px;font-weight:900">履歴を一括削除しますか？</div>'
-      + '<p class="small" style="margin:12px 0 16px;line-height:1.7">履歴 <strong style="color:var(--text);font-size:16px">'+histCount+'件</strong>（'+histMatches+'試合分）をすべて削除します。削除する履歴で変動したレート・総勝敗・試合数・休憩回数も巻き戻します。インポートで引き継いだ、履歴にない勝敗数は消えません。進行中のコートはそのまま残ります。この操作は元に戻せません。</p>'
+      + '<p class="small" style="margin:12px 0 16px;line-height:1.7">履歴 <strong style="color:var(--text);font-size:16px">'+histCount+'件</strong>（'+histMatches+'試合分）をすべて削除します。削除する履歴で変動したレート・ガチ／エンジョイ戦績・試合数・休憩回数・本日のエンジョイ出場回数も巻き戻します。インポートで引き継いだ、履歴にない勝敗数は消えません。進行中のコートはそのまま残ります。この操作は元に戻せません。</p>'
       + '<button class="btn btn-danger" data-act="clear-history-confirm" style="width:100%;min-height:54px;font-size:17px">'+histCount+'件を削除する</button>'
       + '<button class="btn" data-act="clear-history-cancel" style="width:100%;margin-top:8px;min-height:48px">キャンセル</button>'
       + '</div></div>';
@@ -613,7 +915,10 @@ function renderMatch(){
         + '<button class="btn" data-act="courts-inc" '+(state.courts>=6?"disabled":"")+' aria-label="コート数を増やす">＋</button></div>'
         + '<div style="margin-top:14px"><span class="lbl">レート戦か非レート戦か（開始時の設定）</span><div class="seg" style="grid-template-columns:1fr 1fr">'
         + '<button data-act="start-rated" class="'+(startRatedLocal?"sel":"")+'">レート戦</button><button data-act="start-unrated" class="'+(!startRatedLocal?"sel":"")+'">非レート戦</button></div>'
-        + '<p class="small">'+(startRatedLocal?"勝敗のみでEloレートが変動します。開始後はコートごとに切り替えられます。":"レートは変動せず、試合数だけ記録します。開始後はコートごとに切り替えられます。")+'</p></div>'
+        + '<p class="small">'+(startRatedLocal?"勝敗のみでEloレートが変動します。開始後はコートごとに切り替えられます。":"レートは変動せず、試合数だけ記録します。開始後はコートごとに切り替えられます。")+(isBeginnerMode()?"初心者がいるコートは、初心者モードONの間は自動でエンジョイ（非レート）になります。":"")+'</p></div>'
+        + '<div style="margin-top:14px"><span class="lbl">初心者モード</span><div class="seg" style="grid-template-columns:1fr 1fr">'
+        + '<button data-act="beginner-mode" data-mode="1" class="'+(isBeginnerMode()?"sel":"")+'">ON</button><button data-act="beginner-mode" data-mode="0" class="'+(!isBeginnerMode()?"sel":"")+'">OFF</button></div>'
+        + '<details><summary class="small" style="font-weight:800;cursor:pointer;padding:6px 0">初心者モードの説明</summary><p class="small" style="margin:4px 0 0;line-height:1.7">ONのとき、初心者が1人でもいる試合は自動でエンジョイ（非レート）になり、レートは動きません。勝敗はガチ総勝敗と分けてエンジョイ戦績に記録します。2面で初心者が2人以上いて試合数が進みすぎていないときは、コート2に初心者を集め、もう1面は経験者のみでガチにします。経験者の不足分は本日のエンジョイ出場回数が少ない人から入れて、手加減役の負担を均等化します。1面の日や初心者が1人の日は、初心者の連続出場を原則2試合までにします。</p></details></div>'
         + '<p class="small" style="margin-top:10px">試合が終わったら、勝ったペアの「勝ち」を選んで「決定」を押してください。</p>'
         + '<p style="margin-top:10px">参加中 <strong style="font-size:20px">'+active.length+'人</strong> <span class="small">・出場 '+Math.min(state.courts, Math.floor(active.length/4))*4+'人・休憩 '+(active.length-Math.min(state.courts, Math.floor(active.length/4))*4)+'人</span></p>'
         + '</section>';
@@ -635,6 +940,7 @@ function renderMatch(){
   state.liveCourts.forEach(function(lc){ if(lc.status!=="playing") return; lc.teamA.concat(lc.teamB).forEach(function(r){ var p=playerById(r.id); if(p && p.restWish) forcedNames.push(p.name); }); });
   if(!isFs){
     h += '<div class="board-toolbar"><span class="font-d">'+state.courts+'面</span><span class="small">参加中 '+active.length+'人・休憩 '+rests.length+'人</span><span class="spacer"></span>'
+      + '<button class="chip-btn '+(isBeginnerMode()?"on":"")+'" data-act="beginner-mode" aria-pressed="'+(isBeginnerMode()?"true":"false")+'" style="min-height:34px">初心者モード '+(isBeginnerMode()?"ON":"OFF")+'</button>'
       + '<button class="btn btn-accent" data-act="fs" style="min-height:34px;padding:6px 14px;font-size:13px">⛶ 全画面</button></div>';
     if(anyPlaying && adminCount2===1) h += '<p class="warn">管理者が1人だけのため、「管理者のうち1人は必ず休憩」のルールを適用できません。</p>';
     if(anyPlaying && adminCount2>=2 && rests.length===0) h += '<p class="warn">休憩枠がないため管理者全員が出場します。</p>';
@@ -717,7 +1023,14 @@ function renderMatch(){
    待機中のコートにも同じ色を付け、生成されても色が変わらないようにする。 */
 function paneTintClass(lc){ return "pane-tint-"+(((lc.court-1)%4+4)%4); }
 function paneToolsHtml(lc){
-  return '<span class="pane-tools"><span class="tiny-seg" role="group" aria-label="コート'+lc.court+'のレート設定"><button data-act="court-rated" data-court="'+lc.court+'" data-rated="1" class="'+(lc.rated?"sel-yellow":"")+'">レート戦</button><button data-act="court-rated" data-court="'+lc.court+'" data-rated="0" class="'+(!lc.rated?"sel":"")+'">非レート</button></span>'
+  /* 初心者モードONで初心者がいる間は自動エンジョイ固定。切替ボタンの
+     代わりにエンジョイ表示を出す（入れ替えで初心者がいなくなれば
+     切替が戻り、元のレート設定が有効になる） */
+  if(isBeginnerMode() && courtHasBeginner(lc)){
+    return '<span class="pane-tools"><span class="enjoy-pill" role="status" aria-label="エンジョイ（初心者がいるため自動で非レート）">エンジョイ（自動）</span>'
+      + '<button class="tiny-btn" data-act="reshuffle" data-court="'+lc.court+'">🔀 作り直す</button></span>';
+  }
+  return '<span class="pane-tools"><span class="tiny-seg" role="group" aria-label="コート'+lc.court+'のレート設定"><button data-act="court-rated" data-court="'+lc.court+'" data-rated="1" class="'+(lc.rated?"sel-yellow":"")+'">レート戦</button><button data-act="court-rated" data-court="'+lc.court+'" data-rated="0" class="'+(!lc.rated?"sel":"")+'">エンジョイ</button></span>'
     + '<button class="tiny-btn" data-act="reshuffle" data-court="'+lc.court+'">🔀 作り直す</button></span>';
 }
 function courtCardHtml(lc, nameStyle, namePx, winW, pairCounts){
@@ -749,7 +1062,7 @@ function waitingCardHtml(lc, namePx){
   var waitPx = isFs ? Math.max(26, Math.min(44, Math.round((namePx||96)/3)))
                     : Math.max(17, Math.min(26, Math.round((namePx||60)/3)));
   return '<section class="pane waiting '+paneTintClass(lc)+'" aria-label="コート'+lc.court+'（待機中）"><div class="pane-head"><span class="pane-title">コート'+lc.court+'</span>'
-    + '<span class="pane-tools"><span class="tiny-seg" role="group" aria-label="コート'+lc.court+'のレート設定"><button data-act="court-rated" data-court="'+lc.court+'" data-rated="1" class="'+(lc.rated?"sel-yellow":"")+'">レート戦</button><button data-act="court-rated" data-court="'+lc.court+'" data-rated="0" class="'+(!lc.rated?"sel":"")+'">非レート</button></span></span></div>'
+    + '<span class="pane-tools"><span class="tiny-seg" role="group" aria-label="コート'+lc.court+'のレート設定"><button data-act="court-rated" data-court="'+lc.court+'" data-rated="1" class="'+(lc.rated?"sel-yellow":"")+'">レート戦</button><button data-act="court-rated" data-court="'+lc.court+'" data-rated="0" class="'+(!lc.rated?"sel":"")+'">エンジョイ</button></span></span></div>'
     + '<div class="pane-body"><div style="flex:1;display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;padding:12px 10px;gap:'+(isFs?'18px':'10px')+'"><div style="font-size:'+(isFs?'clamp(44px,5.6vw,68px)':'clamp(24px,3.4vw,40px)')+';font-weight:900;color:#555;line-height:1.15">⏳ 待機中</div>'
     + (lc.waitReason?'<p class="wait-reason" style="font-size:'+waitPx+'px">'+esc(lc.waitReason)+'</p>':"")
     + '<p class="wait-note" style="font-size:'+waitPx+'px">他のコートが終わると自動で組み合わせが作られます。</p></div></div>'
@@ -812,14 +1125,14 @@ function renderPlayers(){
   h += '</div>'
     + '<p class="kana-status" id="kana-status" role="status">'+(searchKana?esc("「"+searchKanaLabel()+"」から始まる参加者："+matchCount+"人"):("全員表示中："+state.players.length+"人"))+'</p>'
     + '<div class="seg" style="grid-template-columns:1fr 1fr;margin-top:10px"><button data-act="sort-name" class="'+(sortMode==="name"?"sel":"")+'">五十音順</button><button data-act="sort-rating" class="'+(sortMode==="rating"?"sel":"")+'">レート順</button></div>'
-    + '<div class="flex" style="margin-top:12px"><button class="btn btn-danger" data-act="reset-open" style="min-height:48px;font-size:15px" '+((state.players.some(function(p){return p.active||p.matches||p.rests;})||state.liveCourts.length)?"":"disabled")+'>参加をリセット</button><span class="small">参加中 '+state.players.filter(function(p){return p.active;}).length+'人を全員「離脱中」に戻し、全員の試合数・休憩回数も0に戻します。総勝敗・メンバー・レート・履歴は残ります。'+(state.liveCourts.length?'進行中の組み合わせもクリアされます。':'')+'</span></div>';
+    + '<div class="flex" style="margin-top:12px"><button class="btn btn-danger" data-act="reset-open" style="min-height:48px;font-size:15px" '+((state.players.some(function(p){return p.active||p.matches||p.rests;})||state.liveCourts.length)?"":"disabled")+'>参加をリセット</button><span class="small">参加中 '+state.players.filter(function(p){return p.active;}).length+'人を全員「離脱中」に戻し、全員の試合数・休憩回数・本日のエンジョイ出場回数も0に戻します。ガチ／エンジョイ戦績・メンバー・レート・履歴は残ります。'+(state.liveCourts.length?'進行中の組み合わせもクリアされます。':'')+'</span></div>';
   if(!sorted.length) h += '<p class="small" style="margin-top:12px">まだ参加者がいません。「参加者を追加」ボタンから追加してください。</p>';
   if(searchKana&&sorted.length&&matchCount===0) h += '<p class="small" style="margin-top:12px">「'+esc(searchKanaLabel())+'」から始まる参加者がいません。「全員」キーで全員表示に戻せます。</p>';
   sorted.forEach(function(p){
     h += '<div class="player-row'+(playerMatchesSearch(p)?"":" hidden")+'"><div class="flex" style="align-items:baseline"><span style="font-size:20px">'+nameHtml(refOf(p))+'</span>'
       + (p.admin?'<span class="badge">🛡 管理者</span>':"") + (p.test?'<span class="badge">試験用</span>':"") + (p.active?"":'<span class="badge">離脱中</span>')
       + '<span class="spacer"></span>' + (showRating?'<strong style="font-size:18px">'+p.rating+'</strong>':"") + '</div>'
-      + '<div class="small" style="margin-top:4px">'+p.matches+'試合 ・ 総勝敗 '+p.wins+'勝 '+p.losses+'敗 ・ 休憩 '+p.rests+'回'+(p.streak>=2?' ・ '+p.streak+'連戦中':"")+'</div>'
+      + '<div class="small" style="margin-top:4px">'+p.matches+'試合 ・ ガチ '+p.wins+'勝 '+p.losses+'敗 ・ エンジョイ '+(p.enjoyWins||0)+'勝 '+(p.enjoyLosses||0)+'敗 ・ 休憩 '+p.rests+'回'+((!p.beginner && p.enjoyDuty)?' ・ 本日エンジョイ出場 '+p.enjoyDuty+'回':"")+(p.streak>=2?' ・ '+p.streak+'連戦中':"")+'</div>'
       + '<div class="switch-row">'
       + '<button class="chip-btn '+(p.active?"on":"")+'" data-act="toggle-active" data-id="'+p.id+'">'+(p.active?"参加中":"離脱中")+'</button>'
       + '<button class="chip-btn '+(p.restWish?"wish-on":"")+'" data-act="toggle-wish" data-id="'+p.id+'" '+(p.active?"":"disabled")+'>'+(p.restWish?"💤 休憩希望中（タップで取消）":"💤 次は休みたい")+'</button>'
@@ -851,10 +1164,10 @@ function renderHistory(){
   var h='<section class="card"><div class="flex"><h2 style="margin:0;font-size:18px">履歴（'+state.history.length+'件）</h2><span class="spacer"></span>'
     + '<button class="btn btn-danger" data-act="clear-history-open" style="min-height:48px;font-size:15px" '+(state.history.length?"":"disabled")+'>履歴を一括削除（'+state.history.length+'件）</button></div>';
   if(!state.history.length){ h+='<p class="small" style="margin-top:8px">履歴は0件です。まだ確定した試合がありません。</p></section>'; return h; }
-  h+='<p class="small">勝敗を間違えたときは「勝敗を修正」から反転できます。レートも自動で再計算されます。取り消すと記録とレートが戻ります。過去のスコア付き履歴はそのまま表示しています。試験的に登録した試合は「履歴を一括削除」でまとめて消せます（レート・総勝敗・試合数・休憩回数も履歴分だけ巻き戻ります）。</p>';
+  h+='<p class="small">勝敗を間違えたときは「勝敗を修正」から反転できます。レートも自動で再計算されます。取り消すと記録とレートが戻ります。過去のスコア付き履歴はそのまま表示しています。試験的に登録した試合は「履歴を一括削除」でまとめて消せます（レート・ガチ／エンジョイ戦績・試合数・休憩回数も履歴分だけ巻き戻ります）。</p>';
   state.history.forEach(function(hist, hi){
     var when = hist.createdAt ? new Date(hist.createdAt).toLocaleString("ja-JP") : "";
-    h += '<div style="border-top:1px solid var(--border);padding-top:10px;margin-top:10px"><div class="flex"><strong>'+esc(when)+'</strong><span class="badge">'+(hist.rated?"レート戦":"非レート戦")+'</span><span class="spacer"></span><span class="small">休憩: '+(hist.rests.length? hist.rests.map(function(r){return esc(liveRef(r).name);}).join("、") : "なし")+'</span></div>';
+    h += '<div style="border-top:1px solid var(--border);padding-top:10px;margin-top:10px"><div class="flex"><strong>'+esc(when)+'</strong><span class="badge">'+(hist.rated?"ガチ（レート戦）":"エンジョイ（非レート）"+(hist.autoEnjoy?"・初心者自動":""))+'</span><span class="spacer"></span><span class="small">休憩: '+(hist.rests.length? hist.rests.map(function(r){return esc(liveRef(r).name);}).join("、") : "なし")+'</span></div>';
     hist.courts.forEach(function(c, ci){
       var key = hist.id+"_"+ci;
       var aWon = histAWon(c);
@@ -885,14 +1198,90 @@ function startMatches(){
   var courtsUsed = Math.min(state.courts, Math.floor(active.length/4));
   var spots = courtsUsed*4;
   var pool = active.map(toCand);
-  var res = chooseForSpots(pool, spots, active);
   var ps = pastSets();
-  var arranged = arrangeCourts(res.chosen, ps.pairs, ps.mus);
+  var groups; // コートごとの4人（Cand[]）
+  if(isBeginnerMode() && enjoyCourtActive(active, courtsUsed)){
+    /* エンジョイコートを先に決め（初心者優先＋負担の少ない経験者）、
+       残りからガチコートを経験者優先で選ぶ */
+    var enjoyChosen = selectEnjoyCourt(pool, active);
+    var remaining = pool.filter(function(c){return enjoyChosen.indexOf(c)<0;});
+    var otherChosen = selectExperiencedFirst(remaining, spots-4);
+    var chosenAll = enjoyChosen.concat(otherChosen);
+    var restPool = pool.filter(function(c){return chosenAll.indexOf(c)<0;});
+    var adminCount = active.filter(function(p){return p.admin;}).length;
+    if(restPool.length && adminCount>=2 && !restPool.some(function(c){return c.admin;})){
+      /* 休憩に回す管理者はガチ側から優先し、エンジョイ側の管理者は
+         負担均等化のため残す */
+      var adminsIn = chosenAll.filter(function(c){return c.admin;}).sort(function(a,b){
+        return (enjoyChosen.indexOf(a)>=0?1:0)-(enjoyChosen.indexOf(b)>=0?1:0)
+          || effMatches(b)-effMatches(a) || a.id-b.id;
+      });
+      var cands = restPool.filter(function(c){return !c.admin;}).sort(function(a,b){
+        return candTier(a,false)-candTier(b,false) || byPriority(a,b);
+      });
+      outer:
+      for(var ai=0;ai<adminsIn.length;ai++){
+        for(var ci=0;ci<cands.length;ci++){
+          /* 初心者数を変えない入れ替えだけ行い、コートの役割を保つ */
+          if(!!cands[ci].beginner !== !!adminsIn[ai].beginner) continue;
+          var swapIn=cands[ci], swapOut=adminsIn[ai];
+          enjoyChosen = enjoyChosen.map(function(c){return c.id===swapOut.id?swapIn:c;});
+          otherChosen = otherChosen.map(function(c){return c.id===swapOut.id?swapIn:c;});
+          chosenAll = enjoyChosen.concat(otherChosen);
+          break outer;
+        }
+      }
+    }
+    clearRestWishes(pool, chosenAll);
+    groups = [enjoyChosen].concat(partitionBeginnerGroups(otherChosen, courtsUsed-1, ps.pairs, ps.mus));
+  } else {
+    var stats = beginnerStats(active);
+    var beginnerCap = isBeginnerMode() && (courtsUsed<=1 || stats.begs.length===1);
+    var res = chooseForSpots(pool, spots, active, {beginnerCap:beginnerCap});
+    if(isBeginnerMode() && courtsUsed>=2 && res.chosen.some(function(c){return c.beginner;})){
+      /* 初心者コートに入る経験者はエンジョイ出場の少ない人から。
+         出場者の中に負担の大きい経験者しかいない場合は、休憩側の
+         負担の小さい経験者と入れ替える（試合数が大きく離れていない
+         範囲で。管理者の休憩は壊さないよう管理者は入れ替えない） */
+      var begChosenCount=res.chosen.filter(function(c){return c.beginner;}).length;
+      var fillerCount=Math.ceil(begChosenCount/4)*4-begChosenCount;
+      var expChosen=res.chosen.filter(function(c){return !c.beginner;})
+        .sort(function(a,b){return (b.enjoyDuty||0)-(a.enjoyDuty||0);});
+      var restExp=pool.filter(function(c){
+          return !c.beginner && !c.admin && candTier(c,beginnerCap)===0 && res.chosen.indexOf(c)<0;
+        }).sort(byDuty);
+      var swaps=0;
+      for(var si=0;si<expChosen.length && swaps<fillerCount;si++){
+        var outCand=expChosen[si];
+        var inCand=null;
+        for(var sj=0;sj<restExp.length;sj++){
+          if((restExp[sj].enjoyDuty||0) < (outCand.enjoyDuty||0)
+             && effMatches(restExp[sj]) <= effMatches(outCand)+1){ inCand=restExp[sj]; break; }
+        }
+        if(!inCand) continue;
+        res.chosen=res.chosen.map(function(c){return c.id===outCand.id?inCand:c;});
+        restExp=restExp.filter(function(c){return c.id!==inCand.id;});
+        if(outCand.restWish){ var op=playerById(outCand.id); if(op) op.restWish=false; outCand.restWish=false; }
+        swaps++;
+      }
+      /* 通常生成でも初心者は1面に寄せ、もう1面をガチに保つ */
+      groups = partitionBeginnerGroups(res.chosen, courtsUsed, ps.pairs, ps.mus);
+    } else {
+      groups = arrangeCourts(res.chosen, ps.pairs, ps.mus).map(function(c){return c.teamA.concat(c.teamB);});
+    }
+  }
+  /* 初心者がいるコートはコート2に置く（2面以上のとき） */
+  if(courtsUsed>=2){
+    var begIdx = -1;
+    groups.forEach(function(g,i){ if(begIdx<0 && g.some(function(c){return c.beginner;})) begIdx=i; });
+    if(begIdx>=0 && begIdx!==1){ var tmp=groups[1]; groups[1]=groups[begIdx]; groups[begIdx]=tmp; }
+  }
   state.liveCourts = [];
-  arranged.forEach(function(c,i){
-    state.liveCourts.push({court:i+1,status:"playing",rated:startRatedLocal,teamA:c.teamA.map(function(x){return refOf(playerById(x.id));}),teamB:c.teamB.map(function(x){return refOf(playerById(x.id));}),prevMembers:[],waitReason:null});
+  groups.forEach(function(g,i){
+    var split = bestSplit4(g, ps.pairs, ps.mus);
+    state.liveCourts.push({court:i+1,status:"playing",rated:startRatedLocal,teamA:split.teamA.map(function(x){return refOf(playerById(x.id));}),teamB:split.teamB.map(function(x){return refOf(playerById(x.id));}),prevMembers:[],waitReason:null});
   });
-  for(var n=arranged.length+1;n<=state.courts;n++) state.liveCourts.push({court:n,status:"waiting",rated:startRatedLocal,teamA:[],teamB:[],prevMembers:[],waitReason:WAIT_PLAYERS});
+  for(var n=groups.length+1;n<=state.courts;n++) state.liveCourts.push({court:n,status:"waiting",rated:startRatedLocal,teamA:[],teamB:[],prevMembers:[],waitReason:WAIT_PLAYERS});
   winners={}; selectedSwapId=null; save(); notify("組み合わせを作りました。");
 }
 function submitCourt(courtNo){
@@ -901,17 +1290,31 @@ function submitCourt(courtNo){
   var w = winners[courtNo];
   if(!w){ notify("勝ったペアの「勝ち」を選んでください。"); return; }
   var aWon = w==="a";
+  /* 初心者モードONで初心者がいる試合は自動エンジョイ: レートは動かさず、
+     勝敗はエンジョイ戦績へ。手動で非レートにした試合もエンジョイ戦績 */
+  var hasBeginner = courtHasBeginner(lc);
+  var autoEnjoy = isBeginnerMode() && hasBeginner;
+  var rated = effectiveRated(lc);
   var deltaA=0, deltaB=0;
-  if(lc.rated){
+  if(rated){
     var avgA=(lc.teamA[0].rating+lc.teamA[1].rating)/2, avgB=(lc.teamB[0].rating+lc.teamB[1].rating)/2;
     deltaA=eloDelta(avgA,avgB,aWon); deltaB=eloDelta(avgB,avgA,!aWon);
   }
   var playingIds=new Set(); state.liveCourts.forEach(function(x){ if(x.status==="playing") x.teamA.concat(x.teamB).forEach(function(r){playingIds.add(r.id);}); });
   var restRefs = state.players.filter(function(p){return p.active && !playingIds.has(p.id);}).map(refOf);
-  function applyTeam(team,delta,won){ team.forEach(function(r){ var p=playerById(r.id); if(!p) return; p.rating+=delta; p.matches+=1; if(won) p.wins+=1; else p.losses+=1; p.streak=(p.streak||0)+1; }); }
+  function applyTeam(team,delta,won){ team.forEach(function(r){ var p=playerById(r.id); if(!p) return; p.rating+=delta; p.matches+=1; if(rated){ if(won) p.wins+=1; else p.losses+=1; } else { if(won) p.enjoyWins=(p.enjoyWins||0)+1; else p.enjoyLosses=(p.enjoyLosses||0)+1; } p.streak=(p.streak||0)+1; }); }
   applyTeam(lc.teamA,deltaA,aWon); applyTeam(lc.teamB,deltaB,!aWon);
+  /* 経験者のエンジョイ出場回数（負担均等化用）。取り消し・一括削除で
+     正しく戻せるよう、数えた人のIDを履歴に残す */
+  var dutyIds=[];
+  if(autoEnjoy){
+    lc.teamA.concat(lc.teamB).forEach(function(r){
+      var p=playerById(r.id);
+      if(p && !p.beginner){ p.enjoyDuty=(p.enjoyDuty||0)+1; dutyIds.push(p.id); }
+    });
+  }
   restRefs.forEach(function(r){ var p=playerById(r.id); if(p){ p.rests+=1; p.streak=0; } });
-  state.history.unshift({id:state.nextHistId++, rated:lc.rated, createdAt:new Date().toISOString(), courts:[{teamA:lc.teamA,teamB:lc.teamB,winner:aWon?"A":"B",scoreA:null,scoreB:null,deltaA:deltaA,deltaB:deltaB}], rests:restRefs, warning:null});
+  state.history.unshift({id:state.nextHistId++, rated:rated, enjoy:!rated, autoEnjoy:autoEnjoy, sessionId:state.sessionId||1, createdAt:new Date().toISOString(), courts:[{teamA:lc.teamA,teamB:lc.teamB,winner:aWon?"A":"B",scoreA:null,scoreB:null,deltaA:deltaA,deltaB:deltaB,beginnerMatch:hasBeginner,dutyIds:dutyIds}], rests:restRefs, warning:null});
   var prevMembers = lc.teamA.concat(lc.teamB).map(function(r){return r.id;});
   var ratedFlag = lc.rated;
   upsertCourt({court:courtNo,status:"waiting",rated:ratedFlag,teamA:[],teamB:[],prevMembers:prevMembers,waitReason:null});
@@ -932,13 +1335,22 @@ function swapPlayers(aId,bId){
   put(la,rb); put(lb,ra);
   selectedSwapId=null; save(); notify("入れ替えました。");
 }
+/* エンジョイ出場回数の巻き戻し。参加リセットをまたいだ履歴では
+   回数が既に0に戻っているため、同じセッションの履歴だけ戻す */
+function revertDuty(hist, c){
+  if(!hist || hist.sessionId===undefined || hist.sessionId!==(state.sessionId||1)) return;
+  (c.dutyIds||[]).forEach(function(id){
+    var p=playerById(id);
+    if(p) p.enjoyDuty=Math.max(0,(p.enjoyDuty||0)-1);
+  });
+}
 function flipHistWinner(histId, courtIdx){
   var hist=null; state.history.forEach(function(h){ if(h.id===histId) hist=h; });
   if(!hist) return; var c=hist.courts[courtIdx]; if(!c) return;
   var oldAWon=histAWon(c), newAWon=!oldAWon;
   var ndA=0, ndB=0;
   if(hist.rated){ var avgA=(c.teamA[0].rating+c.teamA[1].rating)/2, avgB=(c.teamB[0].rating+c.teamB[1].rating)/2; ndA=eloDelta(avgA,avgB,newAWon); ndB=eloDelta(avgB,avgA,!newAWon); }
-  function apply(team,oldD,oldWon,newD,newWon){ team.forEach(function(r){ var p=playerById(r.id); if(!p) return; p.rating = p.rating - oldD + newD; p.wins=Math.max(0,p.wins-(oldWon?1:0)+(newWon?1:0)); p.losses=Math.max(0,p.losses-(oldWon?0:1)+(newWon?0:1)); }); }
+  function apply(team,oldD,oldWon,newD,newWon){ team.forEach(function(r){ var p=playerById(r.id); if(!p) return; p.rating = p.rating - oldD + newD; if(hist.rated){ p.wins=Math.max(0,p.wins-(oldWon?1:0)+(newWon?1:0)); p.losses=Math.max(0,p.losses-(oldWon?0:1)+(newWon?0:1)); } else { p.enjoyWins=Math.max(0,(p.enjoyWins||0)-(oldWon?1:0)+(newWon?1:0)); p.enjoyLosses=Math.max(0,(p.enjoyLosses||0)-(oldWon?0:1)+(newWon?0:1)); } }); }
   apply(c.teamA,c.deltaA,oldAWon,ndA,newAWon); apply(c.teamB,c.deltaB,!oldAWon,ndB,!newAWon);
   if(c.scoreA!=null && c.scoreB!=null){ var tmp=c.scoreA; c.scoreA=c.scoreB; c.scoreB=tmp; }
   c.winner=newAWon?"A":"B"; c.deltaA=ndA; c.deltaB=ndB;
@@ -948,8 +1360,9 @@ function undoHist(histId, courtIdx){
   var hist=null, hi=-1; state.history.forEach(function(h,i){ if(h.id===histId){hist=h;hi=i;} });
   if(!hist) return; var c=hist.courts[courtIdx]; if(!c) return;
   var aWon=histAWon(c);
-  function revert(team,delta,won){ team.forEach(function(r){ var p=playerById(r.id); if(!p) return; p.rating-=delta; p.matches=Math.max(0,p.matches-1); p.wins=Math.max(0,p.wins-(won?1:0)); p.losses=Math.max(0,p.losses-(won?0:1)); p.streak=Math.max(0,(p.streak||0)-1); }); }
+  function revert(team,delta,won){ team.forEach(function(r){ var p=playerById(r.id); if(!p) return; p.rating-=delta; p.matches=Math.max(0,p.matches-1); if(hist.rated){ p.wins=Math.max(0,p.wins-(won?1:0)); p.losses=Math.max(0,p.losses-(won?0:1)); } else { p.enjoyWins=Math.max(0,(p.enjoyWins||0)-(won?1:0)); p.enjoyLosses=Math.max(0,(p.enjoyLosses||0)-(won?0:1)); } p.streak=Math.max(0,(p.streak||0)-1); }); }
   revert(c.teamA,c.deltaA,aWon); revert(c.teamB,c.deltaB,!aWon);
+  revertDuty(hist,c);
   var remaining = hist.courts.filter(function(_,i){return i!==courtIdx;});
   if(remaining.length===0){ hist.rests.forEach(function(r){ var p=playerById(r.id); if(p) p.rests=Math.max(0,p.rests-1); }); state.history.splice(hi,1); }
   else hist.courts=remaining;
@@ -968,8 +1381,9 @@ function clearAllHistory(){
   state.history.forEach(function(hist){
     (hist.courts||[]).forEach(function(c){
       var aWon=histAWon(c);
-      function revert(team,delta,won){ (team||[]).forEach(function(r){ var p=playerById(r.id); if(!p) return; p.rating-=(delta||0); p.matches=Math.max(0,(p.matches||0)-1); p.wins=Math.max(0,(p.wins||0)-(won?1:0)); p.losses=Math.max(0,(p.losses||0)-(won?0:1)); p.streak=Math.max(0,(p.streak||0)-1); }); }
+      function revert(team,delta,won){ (team||[]).forEach(function(r){ var p=playerById(r.id); if(!p) return; p.rating-=(delta||0); p.matches=Math.max(0,(p.matches||0)-1); if(hist.rated){ p.wins=Math.max(0,(p.wins||0)-(won?1:0)); p.losses=Math.max(0,(p.losses||0)-(won?0:1)); } else { p.enjoyWins=Math.max(0,(p.enjoyWins||0)-(won?1:0)); p.enjoyLosses=Math.max(0,(p.enjoyLosses||0)-(won?0:1)); } p.streak=Math.max(0,(p.streak||0)-1); }); }
       revert(c.teamA,c.deltaA,aWon); revert(c.teamB,c.deltaB,!aWon);
+      revertDuty(hist,c);
     });
     (hist.rests||[]).forEach(function(r){ var p=playerById(r.id); if(p) p.rests=Math.max(0,(p.rests||0)-1); });
   });
@@ -977,7 +1391,7 @@ function clearAllHistory(){
   editingHistKey=null;
   clearHistoryConfirm=false;
   Object.keys(confirmArmed).forEach(function(k){ if(k.indexOf("undo-")===0) delete confirmArmed[k]; });
-  save(); notify("履歴 "+count+"件を一括削除しました。レート・総勝敗・試合数・休憩回数も履歴分だけ巻き戻しています。");
+  save(); notify("履歴 "+count+"件を一括削除しました。レート・ガチ／エンジョイ戦績・試合数・休憩回数も履歴分だけ巻き戻しています。");
 }
 
 /* fullscreen */
@@ -1079,7 +1493,7 @@ function bind(){
   if(imp){ imp.addEventListener("change",function(){
     var f=imp.files&&imp.files[0]; if(!f) return;
     var reader=new FileReader();
-    reader.onload=function(){ try{ var s=JSON.parse(String(reader.result)); if(!s||!Array.isArray(s.players)||!Array.isArray(s.history)) throw new Error("bad"); state=s; if(!state.liveCourts) state.liveCourts=[]; if(!state.nextId) state.nextId=state.players.reduce(function(m,p){return Math.max(m,p.id);},0)+1; if(!state.nextHistId) state.nextHistId=1; save(); winners={}; notify("インポートしました。"); }catch(e){ notify("インポートできませんでした。JSONの形式を確認してください。"); } };
+    reader.onload=function(){ try{ var s=JSON.parse(String(reader.result)); if(!s||!Array.isArray(s.players)||!Array.isArray(s.history)) throw new Error("bad"); state=normalizeState(s); save(); winners={}; notify("インポートしました。"); }catch(e){ notify("インポートできませんでした。JSONの形式を確認してください。"); } };
     reader.readAsText(f);
   }); }
   document.querySelectorAll("[data-act]").forEach(function(el){
@@ -1095,6 +1509,19 @@ function handleAct(el){
   if(act==="courts-inc"){ state.courts=Math.min(6,state.courts+1); save(); render(); return; }
   if(act==="start-rated"){ startRatedLocal=true; render(); return; }
   if(act==="start-unrated"){ startRatedLocal=false; render(); return; }
+  if(act==="beginner-mode"){
+    var modeAttr=el.getAttribute("data-mode");
+    var turningOn = modeAttr!==null ? modeAttr==="1" : !isBeginnerMode();
+    if(turningOn===isBeginnerMode()){ render(); return; }
+    if(!turningOn){
+      /* OFFにしても進行中の初心者入りコートが急にレート戦にならないよう、
+         そのコートは非レートのまま固定する（次の生成からは通常どおり） */
+      state.liveCourts.forEach(function(lc){ if(lc.status==="playing" && courtHasBeginner(lc)) lc.rated=false; });
+    }
+    state.beginnerMode=turningOn; save();
+    notify(turningOn ? "初心者モードをONにしました。初心者がいる試合は自動でエンジョイになります。" : "初心者モードをOFFにしました。初心者がいる試合も通常どおりレート戦にできます。");
+    render(); return;
+  }
   if(act==="start"){ startMatches(); render(); return; }
   if(act==="clear-live"){
     if(!confirmArmed["clear-live"]){ confirmArmed["clear-live"]=Date.now(); render(); setTimeout(function(){delete confirmArmed["clear-live"]; render();},3500); return; }
@@ -1116,7 +1543,12 @@ function handleAct(el){
   }
   if(act==="court-rated"){
     var r = el.getAttribute("data-rated")==="1";
-    state.liveCourts.forEach(function(lc){ if(lc.court===court) lc.rated=r; });
+    var target=null; state.liveCourts.forEach(function(lc){ if(lc.court===court) target=lc; });
+    if(target && isBeginnerMode() && target.status==="playing" && courtHasBeginner(target)){
+      notify("初心者がいるコートは自動でエンジョイ（非レート）です。切り替えは初心者がいない試合でのみ有効です。");
+      render(); return;
+    }
+    if(target) target.rated=r;
     save(); render(); return;
   }
   if(act==="reshuffle"){
@@ -1136,9 +1568,10 @@ function handleAct(el){
     /* 総勝敗 (wins/losses) は旧アプリからの引き継ぎ分と履歴を含む累計なので
        リセットしない。試合数と休憩回数だけ0に戻す。履歴の勝敗修正・取り消しは
        wins/losses を±1するので、リセット後も総勝敗と整合する。 */
-    state.players.forEach(function(p){ p.active=false; p.restWish=false; p.streak=0; p.joinBias=0; p.matches=0; p.rests=0; });
+    state.players.forEach(function(p){ p.active=false; p.restWish=false; p.streak=0; p.joinBias=0; p.matches=0; p.rests=0; p.enjoyDuty=0; });
+    state.sessionId=(state.sessionId||1)+1;
     state.liveCourts=[]; winners={}; selectedSwapId=null; resetConfirm=false;
-    save(); notify("参加をリセットしました。試合数・休憩回数は0に戻り、総勝敗・メンバー・レート・履歴は残っています。"); render(); return;
+    save(); notify("参加をリセットしました。試合数・休憩回数・本日のエンジョイ出場回数は0に戻り、ガチ／エンジョイ戦績・メンバー・レート・履歴は残っています。"); render(); return;
   }
   if(act==="toggle-rating"){ showRating=!showRating; render(); return; }
   if(act==="toggle-add-form"){ showAddForm=!showAddForm; render(); return; }
@@ -1159,7 +1592,7 @@ function handleAct(el){
     var rating=parseInt(rateEl?rateEl.value:"1500",10); if(isNaN(rating)) rating=1500; rating=Math.max(0,Math.min(4000,rating));
     var wasLive = state.liveCourts.length>0;
     var bias = biasForJoiner(0, 0, null);
-    var np={id:state.nextId++, name:nm, gender:npGender, rating:rating, beginner:npBeginner, admin:npAdmin, active:true, matches:0, wins:0, losses:0, rests:0, restWish:false, joinBias:bias, streak:0};
+    var np={id:state.nextId++, name:nm, gender:npGender, rating:rating, beginner:npBeginner, admin:npAdmin, active:true, matches:0, wins:0, losses:0, enjoyWins:0, enjoyLosses:0, enjoyDuty:0, rests:0, restWish:false, joinBias:bias, streak:0};
     state.players.push(np);
     window._npName=""; window._npRating=""; npGender=null; npBeginner=false; npAdmin=false;
     // If a court is waiting for players, try to fill it right away
