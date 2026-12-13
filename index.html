@@ -24,7 +24,7 @@
 }
 *{box-sizing:border-box}
 html,body{margin:0;padding:0}
-body{font-family:"Hiragino Kaku Gothic ProN","Hiragino Sans","Noto Sans JP",system-ui,-apple-system,sans-serif;background:#ffffff;color:var(--text);padding-bottom:max(env(safe-area-inset-bottom,0px),var(--bottom-padding,0px));-webkit-tap-highlight-color:transparent}
+body{font-family:"Hiragino Kaku Gothic ProN","Hiragino Sans","Noto Sans JP",system-ui,-apple-system,sans-serif;background:#ffffff;color:var(--text);padding-bottom:max(env(safe-area-inset-bottom,0px),var(--bottom-padding,0px));-webkit-tap-highlight-color:transparent;overflow-x:hidden}
 html{background:#ffffff}
 #app{background:#ffffff}
 main{background:#ffffff}
@@ -33,9 +33,14 @@ button{font-family:inherit;cursor:pointer}
 input,select{font-family:inherit}
 .font-d{font-weight:800;letter-spacing:.01em}
 #app{min-height:100dvh}
-#app.fs{height:100dvh;display:flex;flex-direction:column;overflow:hidden}
+#app.fs{height:100dvh;width:100%;max-width:100%;display:flex;flex-direction:column;overflow:hidden}
 main{max-width:760px;margin:0 auto;padding:14px 14px 110px}
-#app.fs main{max-width:none;flex:1;min-height:0;display:flex;flex-direction:column;padding:8px 10px 10px}
+/* min-width:0 + width:100% on every flex child in the chain is load-bearing:
+   without it, a flex item's automatic minimum size is its min-content, and
+   the rest strip's long single row of names (meant to scroll sideways inside
+   .rest-names) inflates the whole board past the viewport width — on iPad
+   landscape the right court and its 勝ち button were pushed off-screen. */
+#app.fs main{max-width:100%;width:100%;min-width:0;flex:1;min-height:0;display:flex;flex-direction:column;padding:8px 10px 10px}
 #app.fs main.board-main{padding:0}
 main.board-main{max-width:none;padding:10px 8px 96px}
 @media(min-width:900px){ main{max-width:1200px} }
@@ -73,28 +78,28 @@ input:focus{border-color:var(--accent)}
 .namebtn.selected{background:var(--shuttle);color:#422006!important;box-shadow:0 0 0 3px var(--shuttle)}
 .namebtn.selected .pname{color:#422006!important}
 .pane-body{align-items:stretch}
-.board{background:#fff;color:#111;display:flex;flex-direction:column;border-top:2px solid #111}
+.board{background:#fff;color:#111;display:flex;flex-direction:column;border-top:2px solid #111;width:100%;max-width:100%;min-width:0}
 main.board-main .board{min-height:calc(100dvh - 230px)}
-#app.fs .board{flex:1;min-height:0;border-top:0}
-.board-courts{display:flex;flex:1;min-height:0}
+#app.fs .board{flex:1;min-height:0;min-width:0;border-top:0}
+.board-courts{display:flex;flex:1;min-height:0;min-width:0;width:100%;max-width:100%}
 .pane{flex:1 1 0;min-width:0;display:flex;flex-direction:column;border-left:2px solid #111;background:#fff;color:#111}
 .pane:first-child{border-left:0}
 .pane.waiting{color:#555}
-.pane-head{display:flex;align-items:center;gap:8px;padding:10px 16px 2px;flex-wrap:wrap}
-.pane-title{font-size:clamp(20px,3.2vw,38px);font-weight:900;letter-spacing:.04em;color:#111}
-.pane-tools{margin-left:auto;display:flex;align-items:center;gap:6px;flex-wrap:wrap}
+.pane-head{display:flex;align-items:center;gap:8px;padding:10px 16px 2px;flex-wrap:wrap;min-width:0;max-width:100%}
+.pane-title{font-size:clamp(20px,3.2vw,38px);font-weight:900;letter-spacing:.04em;color:#111;white-space:nowrap;min-width:0;overflow:hidden;text-overflow:ellipsis}
+.pane-tools{margin-left:auto;display:flex;align-items:center;gap:6px;flex-wrap:wrap;min-width:0;flex:0 1 auto}
 .tiny-seg{display:inline-flex;background:#eee;border-radius:999px;padding:2px;gap:2px}
 .tiny-seg button{border:0;background:transparent;border-radius:999px;font-size:11px;font-weight:800;color:#666;padding:3px 9px;min-height:26px;line-height:1}
 .tiny-seg button.sel{background:#111;color:#fff}
 .tiny-seg button.sel-yellow{background:var(--shuttle);color:#422006}
 .tiny-btn{border:1px solid #ccc;background:#fff;border-radius:999px;font-size:11px;font-weight:800;color:#555;padding:3px 10px;min-height:26px;line-height:1}
-.pane-body{flex:1;min-height:0;display:flex;flex-direction:column;padding:4px 16px 0}
-.team-block{flex:1;min-height:0;display:flex;flex-direction:row;align-items:center;justify-content:center;gap:8px;padding:10px;position:relative;border-radius:16px;border:3px solid transparent;width:100%}
+.pane-body{flex:1;min-height:0;min-width:0;display:flex;flex-direction:column;padding:4px 16px 0}
+.team-block{flex:1;min-height:0;min-width:0;max-width:100%;display:flex;flex-direction:row;align-items:center;justify-content:center;gap:8px;padding:10px;position:relative;border-radius:16px;border:3px solid transparent;width:100%}
 .team-block.won{background:#fff3a6;border-color:#d9a400}
 .team-block.won .team-names .pname{text-decoration:none}
 .team-block.lost{opacity:.5}
 .team-block.lost .team-names .pname{color:#888!important}
-.team-names{min-width:0;display:flex;flex-direction:column;justify-content:center;align-items:center;gap:2px;text-align:center;flex:1 1 auto}
+.team-names{min-width:0;max-width:100%;display:flex;flex-direction:column;justify-content:center;align-items:center;gap:2px;text-align:center;flex:1 1 auto}
 .team-names .namebtn{padding:6px 8px;width:auto;max-width:100%;text-align:center;flex:none;white-space:nowrap;overflow:hidden;line-height:1.12}
 .team-names .pname{line-height:1.08;white-space:nowrap}
 .beginner-mark{font-size:.8em;line-height:1;margin-left:.12em}
@@ -118,9 +123,9 @@ main.board-main .board{min-height:calc(100dvh - 230px)}
 /* Resting players: ALWAYS exactly one row. The strip's height never grows,
    no matter how many people rest — extra names scroll sideways inside
    .rest-names, so the courts keep all the remaining height. */
-.rest-strip{border-top:2px solid #111;background:#fff;color:#111;padding:8px 16px calc(8px + max(env(safe-area-inset-bottom,0px),var(--bottom-padding,0px)))}
+.rest-strip{border-top:2px solid #111;background:#fff;color:#111;padding:8px 16px calc(8px + max(env(safe-area-inset-bottom,0px),var(--bottom-padding,0px)));width:100%;max-width:100%;min-width:0}
 #app.fs .rest-strip{flex:0 0 auto}
-.rest-strip-inner{display:flex;align-items:center;flex-wrap:nowrap;gap:8px 14px}
+.rest-strip-inner{display:flex;align-items:center;flex-wrap:nowrap;gap:8px 14px;width:100%;max-width:100%;min-width:0}
 .rest-label{font-size:clamp(18px,2.4vw,28px);font-weight:900;color:#111;white-space:nowrap;flex:0 0 auto}
 .rest-names{display:flex;align-items:center;flex-wrap:nowrap;gap:4px 18px;flex:1 1 auto;min-width:0;overflow-x:auto;overflow-y:hidden;padding:4px 2px;-webkit-overflow-scrolling:touch;scrollbar-width:thin}
 .rest-person{display:inline-flex;align-items:center;gap:6px;flex:0 0 auto;white-space:nowrap}
@@ -159,7 +164,10 @@ main.board-main .board{min-height:calc(100dvh - 230px)}
 #app.fs .board{background:#fff}
 #app.fs .pane{background:#fff;min-height:0}
 #app.fs .pane-title{font-size:36px;line-height:1.2}
-#app.fs .pane-head{padding:6px 16px 2px;gap:12px;flex:0 0 auto;flex-wrap:nowrap}
+#app.fs .pane-head{padding:6px 12px 2px;gap:8px;flex:0 0 auto;flex-wrap:nowrap}
+#app.fs .pane-tools{flex-wrap:nowrap}
+#app.fs .tiny-seg{flex:0 0 auto}
+#app.fs .tiny-btn{white-space:nowrap}
 #app.fs .pane-tools .tiny-btn{display:none}
 #app.fs .pane-body{padding:2px 10px 0;min-height:0}
 #app.fs .team-block{padding:4px 8px;gap:10px;border-width:3px;border-radius:20px;min-height:0}
@@ -434,6 +442,37 @@ function render(){
   }
   main.innerHTML = html;
   bind();
+  fitBoardNames();
+}
+
+/* Safety net for the name-size estimate above: measure the rendered board
+   and shrink the court names until nothing overflows its pane, whatever the
+   device, font metrics, or name lengths. The estimate gets close; this
+   guarantees the 勝ち button and rating digits stay on screen. */
+function fitBoardNames(){
+  var btns = document.querySelectorAll(".team-names .namebtn");
+  if(!btns.length) return;
+  var size = parseFloat(btns[0].style.fontSize) || 0;
+  if(!size) return;
+  for(var pass=0; pass<14 && size>16; pass++){
+    var scale = 1;
+    btns.forEach(function(b){
+      if(b.scrollWidth > b.clientWidth+1 && b.scrollWidth>0) scale = Math.min(scale, b.clientWidth/b.scrollWidth);
+      var names = b.parentElement;
+      if(names && b.getBoundingClientRect().width > names.clientWidth+1) scale = Math.min(scale, names.clientWidth/b.getBoundingClientRect().width);
+    });
+    document.querySelectorAll(".team-block").forEach(function(t){
+      if(t.scrollWidth > t.clientWidth+1 && t.scrollWidth>0) scale = Math.min(scale, t.clientWidth/t.scrollWidth);
+    });
+    if(isFs){
+      document.querySelectorAll(".pane-body").forEach(function(pb){
+        if(pb.scrollHeight > pb.clientHeight+2 && pb.scrollHeight>0) scale = Math.min(scale, pb.clientHeight/pb.scrollHeight);
+      });
+    }
+    if(scale>=0.999) break;
+    size = Math.max(16, Math.floor(size*scale*0.98));
+    btns.forEach(function(b){ b.style.fontSize = size+"px"; });
+  }
 }
 
 /* ---------- Match tab ---------- */
@@ -489,9 +528,11 @@ function renderMatch(){
   // full team-block height goes to the two name lines. In fullscreen each
   // name also carries a small rating number; its width is budgeted too.
   var cc = state.liveCourts.length;
-  var vw = window.innerWidth||1180;
+  // clientWidth is the layout viewport actually available; innerWidth can
+  // report wider (scrollbar / pinch-zoom state), which oversizes the names.
+  var vw = Math.min(window.innerWidth||1180, document.documentElement.clientWidth||Infinity);
   var stacked = vw<=640 && cc>1; // panes stack vertically on narrow screens
-  var paneFull = (stacked? vw : vw/Math.max(1,cc)) - (isFs?2:16);
+  var paneFull = (stacked? vw : vw/Math.max(1,cc)) - (isFs?6:16);
   var winW = isFs ? (cc>=3?48:56) : (cc>=3?46:52);
   var chromeW = isFs ? (20+22+10+winW) : (32+26+8+winW); // body pad + team pad/border + gap + win button
   var maxEff=1, wishExtra=0;
@@ -758,8 +799,8 @@ function updateFsState(){ var native = !!fsElement(); if(native){ isFs=true; } e
 document.addEventListener("fullscreenchange", function(){ updateFsState(); render(); });
 document.addEventListener("webkitfullscreenchange", function(){ updateFsState(); render(); });
 var _rzTimer=null;
-window.addEventListener("resize", function(){ if(!isFs) return; if(_rzTimer) clearTimeout(_rzTimer); _rzTimer=setTimeout(function(){ render(); },160); });
-window.addEventListener("orientationchange", function(){ if(!isFs) return; setTimeout(function(){ render(); },250); });
+window.addEventListener("resize", function(){ if(!isFs && !(tab==="match" && state.liveCourts.length)) return; if(_rzTimer) clearTimeout(_rzTimer); _rzTimer=setTimeout(function(){ render(); },160); });
+window.addEventListener("orientationchange", function(){ if(!isFs && !(tab==="match" && state.liveCourts.length)) return; setTimeout(function(){ render(); },250); });
 function toggleFullscreen(){
   var app=document.getElementById("app");
   if(isFs){ app.classList.remove("pseudo"); isFs=false; if(fsElement()){ if(document.exitFullscreen) document.exitFullscreen(); else if(document.webkitExitFullscreen) document.webkitExitFullscreen(); } app.classList.remove("fs"); render(); return; }
