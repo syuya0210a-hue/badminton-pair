@@ -799,6 +799,16 @@ function undoHist(histId, courtIdx){
 }
 
 /* fullscreen */
+/* ホーム画面Webアプリ（standalone）で Fullscreen API を呼ぶと、iPadOS が
+   上部中央にドメイン表示を出す。standalone では API を呼ばず、疑似全画面
+   レイアウト（.fs クラス）だけで表示する。通常ブラウザでは従来どおり。 */
+function isStandalone(){
+  try{
+    if(window.navigator && window.navigator.standalone===true) return true;
+    if(window.matchMedia && window.matchMedia("(display-mode: standalone)").matches) return true;
+  }catch(e){}
+  return false;
+}
 function fsElement(){ return document.fullscreenElement || document.webkitFullscreenElement || null; }
 function updateFsState(){ var native = !!fsElement(); if(native){ isFs=true; } else if(!document.getElementById("app").classList.contains("pseudo")){ isFs=false; } document.getElementById("app").classList.toggle("fs", isFs); }
 document.addEventListener("fullscreenchange", function(){ updateFsState(); render(); });
@@ -808,7 +818,20 @@ window.addEventListener("resize", function(){ if(!isFs && !(tab==="match" && sta
 window.addEventListener("orientationchange", function(){ if(!isFs && !(tab==="match" && state.liveCourts.length)) return; setTimeout(function(){ render(); },250); });
 function toggleFullscreen(){
   var app=document.getElementById("app");
-  if(isFs){ app.classList.remove("pseudo"); isFs=false; if(fsElement()){ if(document.exitFullscreen) document.exitFullscreen(); else if(document.webkitExitFullscreen) document.webkitExitFullscreen(); } app.classList.remove("fs"); render(); return; }
+  if(isFs){
+    app.classList.remove("pseudo"); isFs=false;
+    /* standalone では疑似全画面の解除のみ（exitFullscreen も呼ばない） */
+    if(!isStandalone() && fsElement()){ if(document.exitFullscreen) document.exitFullscreen(); else if(document.webkitExitFullscreen) document.webkitExitFullscreen(); }
+    app.classList.remove("fs"); render(); return;
+  }
+  if(isStandalone()){
+    /* ホーム画面アプリでは Fullscreen API を呼ばない（ドメイン表示の原因）。
+       既存の疑似全画面レイアウトのみで表示する。 */
+    isFs=true;
+    app.classList.add("pseudo");
+    app.classList.toggle("fs", isFs); render();
+    return;
+  }
   var el=document.documentElement;
   function tryFn(fn){ if(typeof fn!=="function") return false; try{ var r=fn.call(el); if(r&&r.catch) r.catch(function(){}); }catch(e){ return false; } return true; }
   tryFn(el.requestFullscreen) || tryFn(el.webkitRequestFullscreen) || tryFn(el.webkitRequestFullScreen);
