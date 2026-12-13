@@ -512,8 +512,10 @@ function chooseForSpots(poolCands, spots, activePlayers, opts){
    2) 2面以上で参加中初心者が2人以上、かつ試合数が経験者平均+1以内の
       初心者が2人以上いるとき、コート2をエンジョイコートとして初心者を
       優先配置し（最大4人、不足分は経験者）、もう1面は経験者のみ優先。
-      経験者の不足分は本日のエンジョイ出場回数が少ない人から入れて
-      手加減役の負担を均等化する。初心者の試合数が進んで条件を満たさ
+      経験者の不足分は「本日エンジョイ出場数÷本日参加試合数」の比率が
+      低い人から入れて、手加減役の負担を参加試合数に対する割合で
+      均等化する（管理者は交互休憩で試合数が少ないため、回数の絶対数で
+      そろえると比率が高くなってしまう）。初心者の試合数が進んで条件を満たさ
       ない回は通常生成に戻し、経験者が試合数を追いつけるようにする
       （ただし初心者は1面に寄せる）。
    3) 1面の日、または初心者が1人だけの日は、初心者の連続出場を原則
@@ -541,19 +543,39 @@ function courtHasBeginner(lc){
 function effectiveRated(lc){
   return !!lc.rated && !(isBeginnerMode() && courtHasBeginner(lc));
 }
-function byDuty(a,b){ return (a.enjoyDuty||0)-(b.enjoyDuty||0) || byPriority(a,b); }
-/* ガチコートの経験者は、試合数の公平さを優先しつつ、同程度なら
-   エンジョイ出場が多い人を優先する（手加減役の分、ガチで本気で
-   打てる時間を回し、エンジョイ出場が少ない人を次のエンジョイ用に残す） */
+/* エンジョイ比率 = 本日エンジョイ出場数 ÷ 本日参加試合数。
+   管理者2人は交互に休憩に入るため参加試合数が少なく、エンジョイ出場
+   回数の絶対数でそろえると比率だけ高くなってしまう。そこで負担の
+   均等化は回数ではなく比率で見る（0にはせず、他の経験者と同じ割合で
+   入る）。試合数0の人は比率0扱い。分母は途中参加の見なし試合数
+   (joinBias) を含めず、実際に参加した試合数で取る。 */
+function enjoyRatio(c){
+  var m=c.matches||0;
+  return m>0 ? (c.enjoyDuty||0)/m : 0;
+}
+/* エンジョイコートに入る経験者の優先順: 比率が低い人 → エンジョイ回数が
+   少ない人 → 試合数が少ない人。試合数0の人は比率0だが、回数も併用する
+   ので序盤に同じ人へ偏らない。 */
+function byDuty(a,b){
+  return enjoyRatio(a)-enjoyRatio(b)
+    || (a.enjoyDuty||0)-(b.enjoyDuty||0)
+    || (a.matches||0)-(b.matches||0)
+    || byPriority(a,b);
+}
+/* ガチコートの経験者は、試合数の公平さを優先しつつ、エンジョイ比率が
+   高い人を優先する（手加減役の割合が高い分、ガチで本気で打てる時間を
+   回し、比率の低い人を次のエンジョイ用に残す）。比率1.0で試合数2回分の
+   優先度として換算する。 */
 function byGachiPriority(a,b){
-  var sa=priorityScore(a)-(a.enjoyDuty||0)*0.4;
-  var sb=priorityScore(b)-(b.enjoyDuty||0)*0.4;
-  return sa-sb || (b.enjoyDuty||0)-(a.enjoyDuty||0)
+  var sa=priorityScore(a)-enjoyRatio(a)*2;
+  var sb=priorityScore(b)-enjoyRatio(b)*2;
+  return sa-sb || enjoyRatio(b)-enjoyRatio(a)
+    || (b.enjoyDuty||0)-(a.enjoyDuty||0)
     || (b.rests-a.rests) || (a.rating-b.rating) || (a.id-b.id);
 }
 /* エンジョイコートの4人を選ぶ（副作用なし）。
-   優先順: 試合数が進みすぎていない初心者 → 経験者（エンジョイ出場が
-   少ない順。2連戦以上の人は後回し）→ 試合数が進んだ初心者 →
+   優先順: 試合数が進みすぎていない初心者 → 経験者（エンジョイ比率が
+   低い順。2連戦以上の人は後回し）→ 試合数が進んだ初心者 →
    休憩希望の経験者 → 休憩希望の初心者。
    試合数が進んだ初心者は、経験者で埋められる回は休憩に回して
    経験者が試合数を追いつけるようにする。 */
@@ -574,10 +596,25 @@ function selectEnjoyCourt(pool, active){
   return chosen;
 }
 /* ガチコート用: 経験者を優先し、足りないときだけ初心者を入れる。
-   休憩希望は初心者回避より優先する（希望者は人数不足のときだけ出場）。 */
-function selectExperiencedFirst(pool, spots){
+   休憩希望は初心者回避より優先する（希望者は人数不足のときだけ出場）。
+   reserveAvgRatio が渡されたときは、エンジョイ比率が経験者平均より
+   2ポイント以上低い管理者をガチ側の後回しにして、次のエンジョイコート
+   生成用に残す（誤差の範囲では通常どおりガチにも入る）。
+   管理者は「1人は必ず休憩」のため、もう1人がガチで試合中の間は
+   エンジョイコートに入れず（applyAdminSwap で外される）、人数が多い日は
+   ガチ側に固定されて比率が低くなりすぎる。先にガチを譲って休憩に残れば、
+   次のエンジョイ生成で入れる。比率が平均に届いたら通常どおりガチにも入る
+   ので、0にも高すぎにもならず割合がそろう。 */
+function selectExperiencedFirst(pool, spots, reserveAvgRatio){
+  var firstCat=pool.filter(function(c){return !c.beginner && !c.restWish;}).sort(byGachiPriority);
+  if(reserveAvgRatio!=null && reserveAvgRatio>0){
+    var reserved=firstCat.filter(function(c){return c.admin && enjoyRatio(c)<reserveAvgRatio-0.02;});
+    if(reserved.length && reserved.length<firstCat.length){
+      firstCat=firstCat.filter(function(c){return reserved.indexOf(c)<0;}).concat(reserved);
+    }
+  }
   var cats=[
-    pool.filter(function(c){return !c.beginner && !c.restWish;}).sort(byGachiPriority),
+    firstCat,
     pool.filter(function(c){return c.beginner && !c.restWish;}).sort(byPriority),
     pool.filter(function(c){return !c.beginner && c.restWish;}).sort(byGachiPriority),
     pool.filter(function(c){return c.beginner && c.restWish;}).sort(byPriority)
@@ -587,10 +624,10 @@ function selectExperiencedFirst(pool, spots){
   return chosen;
 }
 /* 通常生成の回（エンジョイコートを作らない回）でも、初心者が入る
-   コートの経験者はエンジョイ出場の少ない人から入れる。誰が出場するか
+   コートの経験者はエンジョイ比率の低い人から入れる。誰が出場するか
    （初心者が入るかどうか）は従来の優先度で決め、経験者の顔ぶれだけを
    負担均等化の観点で入れ替える。初心者が入らない回はガチとして、
-   エンジョイ出場の多い経験者を優先する。 */
+   エンジョイ比率の高い経験者を優先する。 */
 function selectMixedCourt(pool, active, beginnerCap){
   var wishIds={};
   pool.forEach(function(c){ if(c.restWish) wishIds[c.id]=true; });
@@ -645,7 +682,7 @@ function clearRestWishes(pool, chosen){
   });
 }
 /* 出場者 chosen を numGroups コート分に分ける。初心者は1つのコートに
-   寄せ（最大4人）、不足分はエンジョイ出場の少ない経験者で埋める。
+   寄せ（最大4人）、不足分はエンジョイ比率の低い経験者で埋める。
    初心者がいない残りは従来の arrangeCourts でレートの近さ・繰り返し
    回避を最適化する。 */
 function partitionBeginnerGroups(chosen, numGroups, ps, ms){
@@ -695,20 +732,28 @@ function attemptGenerateCourt(courtNo, opts){
     chosen = chooseForSpots(pool, 4, active).chosen;
   } else if(enjoyCourtActive(active, playable) && courtNo===2){
     /* エンジョイコート（コート2）: 初心者を優先配置し、不足分は
-       エンジョイ出場回数の少ない経験者で埋める */
+       エンジョイ比率の低い経験者で埋める */
     chosen = selectEnjoyCourt(pool, active);
     chosen = applyAdminSwap(chosen, pool, active, function(out,cand){ return !!cand.beginner===!!out.beginner; });
     clearRestWishes(pool, chosen);
   } else if(playable>=2 && (enjoyCourtActive(active, playable) || otherHasBeginner || !pool.some(function(c){return c.beginner;}))){
     /* ガチコート: 経験者のみ優先。エンジョイコートが待機中でも初心者は
        そちらに残す。通常生成の回でも、他のコートに初心者がいる間は
-       初心者を1面に寄せるためこちらには入れない */
-    chosen = selectExperiencedFirst(pool, 4);
+       初心者を1面に寄せるためこちらには入れない。初心者が2人以上いる日は、
+       エンジョイ比率が経験者平均より低い管理者を次のエンジョイ生成用に
+       残す（selectExperiencedFirst の reserveAvgRatio） */
+    var expActive=active.filter(function(p){return !p.beginner;});
+    var expMatches=expActive.reduce(function(sum,p){return sum+(p.matches||0);},0);
+    var expDuty=expActive.reduce(function(sum,p){return sum+(p.enjoyDuty||0);},0);
+    /* 予約は休憩枠が4人以上ある12人以上の日だけ。11人以下は管理者も
+       エンジョイ生成で入れるため、比率選定だけで割合がそろう */
+    var reserveAvg=(active.length>=12 && stats.begs.length>=2 && expMatches>0) ? expDuty/expMatches : null;
+    chosen = selectExperiencedFirst(pool, 4, reserveAvg);
     chosen = applyAdminSwap(chosen, pool, active, function(out,cand){ return !cand.beginner || !!out.beginner; });
     clearRestWishes(pool, chosen);
   } else if(playable>=2){
     /* 通常生成の回（初心者の試合数が進んだ回・初心者1人の日など）。
-       初心者が入るコートの経験者はエンジョイ出場の少ない人から入れる。
+       初心者が入るコートの経験者はエンジョイ比率の低い人から入れる。
        初心者1人の日は連続出場を原則2試合まで */
     chosen = selectMixedCourt(pool, active, stats.begs.length===1);
   } else {
@@ -737,7 +782,7 @@ function refillCourts(freedCourt){
   var waiting = state.liveCourts.filter(function(lc){return lc.status==="waiting";});
   if(isBeginnerMode()){
     /* エンジョイコート（コート2）を先に生成する。先にガチコートを
-       生成するとエンジョイ出場の少ない経験者がガチ側に取られ、
+       生成するとエンジョイ比率の低い経験者がガチ側に取られ、
        負担均等化が崩れるため。通常生成の回も、初心者がコート2に
        寄ってコート1がガチになる順序でそろえる */
     waiting.sort(function(a,b){
@@ -965,7 +1010,7 @@ function renderMatch(){
         + '<p class="small">'+(startRatedLocal?"勝敗のみでEloレートが変動します。開始後はコートごとに切り替えられます。":"レートは変動せず、試合数だけ記録します。開始後はコートごとに切り替えられます。")+(isBeginnerMode()?"初心者がいるコートは、初心者モードONの間は自動でエンジョイ（非レート）になります。":"")+'</p></div>'
         + '<div style="margin-top:14px"><span class="lbl">初心者モード</span><div class="seg" style="grid-template-columns:1fr 1fr">'
         + '<button data-act="beginner-mode" data-mode="1" class="'+(isBeginnerMode()?"sel":"")+'">ON</button><button data-act="beginner-mode" data-mode="0" class="'+(!isBeginnerMode()?"sel":"")+'">OFF</button></div>'
-        + '<details><summary class="small" style="font-weight:800;cursor:pointer;padding:6px 0">初心者モードの説明</summary><p class="small" style="margin:4px 0 0;line-height:1.7">ONのとき、初心者が1人でもいる試合は自動でエンジョイ（非レート）になり、レートは動きません。勝敗はガチ総勝敗と分けてエンジョイ戦績に記録します。2面で初心者が2人以上いて試合数が進みすぎていないときは、コート2に初心者を集め、もう1面は経験者のみでガチにします。経験者の不足分は本日のエンジョイ出場回数が少ない人から入れて、手加減役の負担を均等化します。1面の日や初心者が1人の日は、初心者の連続出場を原則2試合までにします。</p></details></div>'
+        + '<details><summary class="small" style="font-weight:800;cursor:pointer;padding:6px 0">初心者モードの説明</summary><p class="small" style="margin:4px 0 0;line-height:1.7">ONのとき、初心者が1人でもいる試合は自動でエンジョイ（非レート）になり、レートは動きません。勝敗はガチ総勝敗と分けてエンジョイ戦績に記録します。2面で初心者が2人以上いて試合数が進みすぎていないときは、コート2に初心者を集め、もう1面は経験者のみでガチにします。経験者の不足分は、参加試合数に対するエンジョイ出場の比率が低い人から入れて、手加減役の負担を割合で均等化します（交互に休憩する管理者も、試合数に見合った割合で入ります）。1面の日や初心者が1人の日は、初心者の連続出場を原則2試合までにします。</p></details></div>'
         + '<p class="small" style="margin-top:10px">試合が終わったら、勝ったペアの「勝ち」を選んで「決定」を押してください。</p>'
         + '<p style="margin-top:10px">参加中 <strong style="font-size:20px">'+active.length+'人</strong> <span class="small">・出場 '+Math.min(state.courts, Math.floor(active.length/4))*4+'人・休憩 '+(active.length-Math.min(state.courts, Math.floor(active.length/4))*4)+'人</span></p>'
         + '</section>';
@@ -1183,7 +1228,7 @@ function renderPlayers(){
     h += '<div class="player-row'+(playerMatchesSearch(p)?"":" hidden")+'"><div class="flex" style="align-items:baseline"><span style="font-size:20px">'+nameHtml(refOf(p))+'</span>'
       + (p.admin?'<span class="badge">🛡 管理者</span>':"") + (p.test?'<span class="badge">試験用</span>':"") + (p.active?"":'<span class="badge">離脱中</span>')
       + '<span class="spacer"></span>' + (showRating?'<strong style="font-size:18px">'+p.rating+'</strong>':"") + '</div>'
-      + '<div class="small" style="margin-top:4px">'+p.matches+'試合 ・ ガチ '+p.wins+'勝 '+p.losses+'敗 ・ エンジョイ '+(p.enjoyWins||0)+'勝 '+(p.enjoyLosses||0)+'敗 ・ 休憩 '+p.rests+'回'+((!p.beginner && p.enjoyDuty)?' ・ 本日エンジョイ出場 '+p.enjoyDuty+'回':"")+(p.streak>=2?' ・ '+p.streak+'連戦中':"")+'</div>'
+      + '<div class="small" style="margin-top:4px">'+p.matches+'試合 ・ ガチ '+p.wins+'勝 '+p.losses+'敗 ・ エンジョイ '+(p.enjoyWins||0)+'勝 '+(p.enjoyLosses||0)+'敗 ・ 休憩 '+p.rests+'回'+((!p.beginner && p.enjoyDuty)?' ・ 本日エンジョイ出場 '+p.enjoyDuty+'回'+(p.matches?'（参加試合の'+Math.round(p.enjoyDuty/p.matches*100)+'%）':""):"")+(p.streak>=2?' ・ '+p.streak+'連戦中':"")+'</div>'
       + '<div class="switch-row">'
       + '<button class="chip-btn '+(p.active?"on":"")+'" data-act="toggle-active" data-id="'+p.id+'">'+(p.active?"参加中":"離脱中")+'</button>'
       + '<button class="chip-btn '+(p.restWish?"wish-on":"")+'" data-act="toggle-wish" data-id="'+p.id+'" '+(p.active?"":"disabled")+'>'+(p.restWish?"💤 休憩希望中（タップで取消）":"💤 次は休みたい")+'</button>'
@@ -1252,7 +1297,7 @@ function startMatches(){
   var ps = pastSets();
   var groups; // コートごとの4人（Cand[]）
   if(isBeginnerMode() && enjoyCourtActive(active, courtsUsed)){
-    /* エンジョイコートを先に決め（初心者優先＋負担の少ない経験者）、
+    /* エンジョイコートを先に決め（初心者優先＋エンジョイ比率の低い経験者）、
        残りからガチコートを経験者優先で選ぶ */
     var enjoyChosen = selectEnjoyCourt(pool, active);
     var remaining = pool.filter(function(c){return enjoyChosen.indexOf(c)<0;});
@@ -1290,14 +1335,14 @@ function startMatches(){
     var beginnerCap = isBeginnerMode() && (courtsUsed<=1 || stats.begs.length===1);
     var res = chooseForSpots(pool, spots, active, {beginnerCap:beginnerCap});
     if(isBeginnerMode() && courtsUsed>=2 && res.chosen.some(function(c){return c.beginner;})){
-      /* 初心者コートに入る経験者はエンジョイ出場の少ない人から。
-         出場者の中に負担の大きい経験者しかいない場合は、休憩側の
-         負担の小さい経験者と入れ替える（試合数が大きく離れていない
+      /* 初心者コートに入る経験者はエンジョイ比率の低い人から。
+         出場者の中に比率の高い経験者しかいない場合は、休憩側の
+         比率の低い経験者と入れ替える（試合数が大きく離れていない
          範囲で。管理者の休憩は壊さないよう管理者は入れ替えない） */
       var begChosenCount=res.chosen.filter(function(c){return c.beginner;}).length;
       var fillerCount=Math.ceil(begChosenCount/4)*4-begChosenCount;
       var expChosen=res.chosen.filter(function(c){return !c.beginner;})
-        .sort(function(a,b){return (b.enjoyDuty||0)-(a.enjoyDuty||0);});
+        .sort(function(a,b){return enjoyRatio(b)-enjoyRatio(a) || (b.enjoyDuty||0)-(a.enjoyDuty||0);});
       var restExp=pool.filter(function(c){
           return !c.beginner && !c.admin && candTier(c,beginnerCap)===0 && res.chosen.indexOf(c)<0;
         }).sort(byDuty);
@@ -1306,7 +1351,7 @@ function startMatches(){
         var outCand=expChosen[si];
         var inCand=null;
         for(var sj=0;sj<restExp.length;sj++){
-          if((restExp[sj].enjoyDuty||0) < (outCand.enjoyDuty||0)
+          if(enjoyRatio(restExp[sj]) < enjoyRatio(outCand)
              && effMatches(restExp[sj]) <= effMatches(outCand)+1){ inCand=restExp[sj]; break; }
         }
         if(!inCand) continue;
