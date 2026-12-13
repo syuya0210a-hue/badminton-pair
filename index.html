@@ -89,7 +89,9 @@ main.board-main .board{min-height:calc(100dvh - 230px)}
 .board-courts{display:flex;flex:1;min-height:0;min-width:0;width:100%;max-width:100%}
 .pane{flex:1 1 0;min-width:0;display:flex;flex-direction:column;border-left:2px solid #111;background:#fff;color:#111}
 .pane:first-child{border-left:0}
-.pane.waiting{color:#555}
+.pane.waiting{color:#111}
+.wait-reason,.wait-note{font-weight:900;color:#111;line-height:1.65;max-width:94%;margin:0}
+.wait-note{color:#222}
 .pane-head{display:flex;align-items:center;gap:8px;padding:10px 16px 2px;flex-wrap:wrap;min-width:0;max-width:100%}
 .pane-title{font-size:clamp(20px,3.2vw,38px);font-weight:900;letter-spacing:.04em;color:#111;white-space:nowrap;min-width:0;overflow:hidden;text-overflow:ellipsis}
 .pane-tools{margin-left:auto;display:flex;align-items:center;gap:6px;flex-wrap:wrap;min-width:0;flex:0 1 auto}
@@ -168,31 +170,33 @@ main.board-main .board{min-height:calc(100dvh - 230px)}
 #app.fs main{background:#fff;position:relative}
 #app.fs .board{background:#fff}
 #app.fs .pane{background:#fff;min-height:0}
-#app.fs .pane-title{font-size:36px;line-height:1.2}
-#app.fs .pane-head{padding:6px 12px 2px;gap:8px;flex:0 0 auto;flex-wrap:nowrap}
+#app.fs .pane-title{font-size:24px;line-height:1.15}
+#app.fs .pane-head{padding:4px 10px 0;gap:8px;flex:0 0 auto;flex-wrap:nowrap}
 #app.fs .pane-tools{flex-wrap:nowrap}
 #app.fs .tiny-seg{flex:0 0 auto}
 #app.fs .tiny-btn{white-space:nowrap}
 #app.fs .pane-tools .tiny-btn{display:none}
-#app.fs .pane-body{padding:2px 10px 0;min-height:0}
-#app.fs .team-block{padding:4px 8px;gap:10px;border-width:3px;border-radius:20px;min-height:0}
-#app.fs .team-names{gap:2px;min-height:0}
-#app.fs .team-names .namebtn{padding:2px 8px;max-width:100%;min-height:0;flex:none;white-space:nowrap;overflow:hidden}
+#app.fs .pane-body{padding:0 6px;min-height:0}
+#app.fs .team-block{padding:2px 4px;gap:6px;border-width:3px;border-radius:16px;min-height:0}
+#app.fs .team-names{gap:0;min-height:0}
+#app.fs .team-names .namebtn{padding:1px 4px;max-width:100%;min-height:0;flex:none;white-space:nowrap;overflow:hidden}
+#app.fs .rating-mini{font-size:max(13px,.16em);margin-left:.08em}
 #app.fs .team-names .beginner-mark{font-size:.45em}
-#app.fs .team-names .pname{line-height:1.12;white-space:nowrap}
-#app.fs .winbtn{width:56px;height:min(150px,100%);min-height:0;padding:8px 0;border:3px solid #999;border-radius:999px;flex:0 0 auto}
+#app.fs .team-names .pname{line-height:1.05;white-space:nowrap}
+#app.fs .winbtn{width:40px;height:min(120px,100%);min-height:0;padding:6px 0;border:2px solid #999;border-radius:999px;flex:0 0 auto}
 #app.fs .team-block.won .winbtn{background:var(--shuttle);color:#422006;border-color:#b45309}
-#app.fs .vs-row{gap:20px;padding:2px 6px;flex:0 0 auto}
-#app.fs .vs-row span{font-size:36px;line-height:1.2}
-#app.fs .pane-foot{padding:6px 16px 10px;gap:14px;flex:0 0 auto}
+#app.fs .winbtn .win-label{letter-spacing:.06em}
+#app.fs .vs-row{gap:14px;padding:0 6px;flex:0 0 auto}
+#app.fs .vs-row span{font-size:22px;line-height:1.2}
+#app.fs .pane-foot{padding:4px 12px 8px;gap:10px;flex:0 0 auto;justify-content:flex-end}
 #app.fs .pane-foot .tie-note{display:none}
-#app.fs .decide-btn{font-size:34px;min-height:68px;padding:8px 48px;border-width:4px}
-#app.fs .force-btn{font-size:24px;min-height:64px;padding:8px 32px}
-#app.fs .rest-strip{height:68px;padding-top:0;padding-bottom:0;display:flex;align-items:center}
+#app.fs .decide-btn{font-size:24px;min-height:48px;padding:6px 34px;border-width:3px}
+#app.fs .force-btn{font-size:20px;min-height:48px;padding:6px 24px}
+#app.fs .rest-strip{height:54px;padding-top:0;padding-bottom:0;display:flex;align-items:center}
 #app.fs .rest-strip-inner{width:100%}
-#app.fs .rest-label{font-size:30px}
-#app.fs .tiny-seg button{font-size:13px;min-height:34px;padding:4px 10px}
-#app.fs .tiny-btn{font-size:15px;min-height:34px;padding:4px 12px}
+#app.fs .rest-label{font-size:24px}
+#app.fs .tiny-seg button{font-size:11px;min-height:26px;padding:2px 8px}
+#app.fs .tiny-btn{font-size:13px;min-height:30px;padding:3px 10px}
 /* Transient messages float over the board in fullscreen instead of pushing
    it down, so the height budget the name size was computed from never moves. */
 #app.fs main.board-main>.notice,#app.fs main.board-main>.warn{position:fixed;top:10px;left:50%;transform:translateX(-50%);z-index:55;max-width:min(92vw,900px);margin:0;box-shadow:0 6px 24px rgba(0,0,0,.18);pointer-events:none}
@@ -537,42 +541,42 @@ function renderMatch(){
   // report wider (scrollbar / pinch-zoom state), which oversizes the names.
   var vw = Math.min(window.innerWidth||1180, document.documentElement.clientWidth||Infinity);
   var stacked = vw<=640 && cc>1; // panes stack vertically on narrow screens
-  var paneFull = (stacked? vw : vw/Math.max(1,cc)) - (isFs?6:16);
-  var winW = isFs ? (cc>=3?48:56) : (cc>=3?46:52);
-  var chromeW = isFs ? (20+22+10+winW) : (32+26+8+winW); // body pad + team pad/border + gap + win button
+  var paneFull = (stacked? vw : vw/Math.max(1,cc)) - (isFs?2:16);
+  var winW = isFs ? (cc>=3?36:40) : (cc>=3?46:52);
+  var chromeW = isFs ? (12+14+6+winW) : (32+26+8+winW); // body pad + team pad/border + gap + win button
   var maxEff=1, wishExtra=0;
   state.liveCourts.forEach(function(lc){ lc.teamA.concat(lc.teamB).forEach(function(r){
     var p=playerById(r.id);
-    var len=Array.from(r.name).length + ((p&&p.beginner)?(isFs?0.55:0.95):0);
-    if(isFs) len += String(p?p.rating:r.rating).length*0.11 + 0.15; // small rating digits + margin
+    var len=Array.from(r.name).length + ((p&&p.beginner)?(isFs?0.5:0.95):0);
+    if(isFs) len += String(p?p.rating:r.rating).length*0.09 + 0.08; // small rating digits + margin
     if(len>maxEff) maxEff=len;
     if(p&&p.restWish) wishExtra=96;
   }); });
   var namesArea = Math.max(160, paneFull-chromeW);
-  var byWidth = Math.floor((namesArea-wishExtra-16)/(maxEff*1.03)); // 16 = name button side padding
-  var cap = isFs ? (cc<=1?150 : cc===2?118 : cc===3?88 : 72) : (cc<=1?104 : cc===2?84 : cc===3?60 : 48);
+  var byWidth = Math.floor((namesArea-wishExtra-(isFs?8:16))/(maxEff*(isFs?1.0:1.03))); // name button side padding
+  var cap = isFs ? (cc<=1?170 : cc===2?140 : cc===3?104 : 84) : (cc<=1?104 : cc===2?84 : cc===3?60 : 48);
   var namePx = Math.min(cap, byWidth);
   if(isFs){
     // Height budget: every other element has a FIXED pixel height in the
-    // #app.fs CSS (rest strip 68, court head ~51, foot 84, VS ~47).
+    // #app.fs CSS (rest strip 54, court head ~32, foot 60, VS ~27).
     // Reserve them, split the rest between the two team blocks, then solve
     // teamH = 2*(1.12*namePx + 4) + 2 + 14 for namePx, with a safety factor.
-    var REST_H=68, HEAD_H=54, FOOT_H=86, VS_H=50, SAFETY=16;
+    var REST_H=54, HEAD_H=34, FOOT_H=66, VS_H=27, SAFETY=8;
     var appEl=document.getElementById("app");
     var vh = Math.min(window.innerHeight||820, (appEl&&appEl.clientHeight)?appEl.clientHeight:Infinity);
     var rows = stacked? cc : 1;
     var availPerPane = (vh - REST_H - rows*(HEAD_H+FOOT_H) - SAFETY) / rows;
     var teamH = Math.max(60, (availPerPane - VS_H)/2);
-    var byHeight = Math.floor((teamH-24)/2.24*0.97);
+    var byHeight = Math.floor((teamH-14)/2.1*0.99);
     namePx = Math.min(namePx, byHeight);
   }
   namePx = Math.max(20, namePx);
   var nameStyle = 'font-size:'+namePx+'px';
-  var restPx = isFs ? 30 : Math.max(22, Math.min(34, Math.round(namePx*0.5)));
+  var restPx = isFs ? 26 : Math.max(22, Math.min(34, Math.round(namePx*0.5)));
   h += '<div class="board"><div class="board-courts">';
   state.liveCourts.forEach(function(lc){
     if(lc.status==="playing") h += courtCardHtml(lc, nameStyle, namePx, winW);
-    else h += waitingCardHtml(lc);
+    else h += waitingCardHtml(lc, namePx);
   });
   h += '</div>';
   // bottom strip: resting players + minimal tools (fullscreen controls live here)
@@ -603,7 +607,7 @@ function courtCardHtml(lc, nameStyle, namePx, winW){
     var t='<div class="team-block '+(won?"won":lost?"lost":"")+'"><div class="team-names">';
     team.forEach(function(r){ var lr=liveRef(r); var ratingHtml = isFs ? '<span class="rating-mini" aria-label="レート '+lr.rating+'">'+lr.rating+'</span>' : ''; t+='<button class="namebtn '+(selectedSwapId===r.id?"selected":"")+'" data-act="tap-player" data-id="'+r.id+'" style="'+nameStyle+'">'+nameHtml(lr)+ratingHtml+'</button>'; });
     t+='</div>';
-    var winPx = Math.max(18, Math.min(28, Math.round(namePx*0.34)));
+    var winPx = Math.max(17, Math.min(isFs?22:28, Math.round(namePx*(isFs?0.28:0.34))));
     t+='<button class="winbtn" data-act="winner" data-court="'+lc.court+'" data-side="'+side+'" aria-pressed="'+(won?"true":"false")+'" style="width:'+winW+'px;font-size:'+winPx+'px">'+(won?'<span class="win-ico" aria-hidden="true">🏆</span>':'')+'<span class="win-label">勝ち</span></button></div>';
     return t;
   }
@@ -618,12 +622,14 @@ function courtCardHtml(lc, nameStyle, namePx, winW){
     + '<button class="decide-btn" data-act="submit-court" data-court="'+lc.court+'" '+(decided?"":"disabled")+'>決定</button></div></section>';
   return h;
 }
-function waitingCardHtml(lc){
+function waitingCardHtml(lc, namePx){
+  var waitPx = isFs ? Math.max(26, Math.min(44, Math.round((namePx||96)/3)))
+                    : Math.max(17, Math.min(26, Math.round((namePx||60)/3)));
   return '<section class="pane waiting" aria-label="コート'+lc.court+'（待機中）"><div class="pane-head"><span class="pane-title">コート'+lc.court+'</span>'
     + '<span class="pane-tools"><span class="tiny-seg" role="group" aria-label="コート'+lc.court+'のレート設定"><button data-act="court-rated" data-court="'+lc.court+'" data-rated="1" class="'+(lc.rated?"sel-yellow":"")+'">レート戦</button><button data-act="court-rated" data-court="'+lc.court+'" data-rated="0" class="'+(!lc.rated?"sel":"")+'">非レート</button></span></span></div>'
-    + '<div class="pane-body"><div style="flex:1;display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;padding:20px 8px;gap:8px"><div style="font-size:'+(isFs?'clamp(48px,6.8vw,80px)':'clamp(24px,3.4vw,40px)')+';font-weight:900;color:#888">⏳ 待機中</div>'
-    + (lc.waitReason?'<p class="small" style="max-width:420px;line-height:1.6">'+esc(lc.waitReason)+'</p>':"")
-    + '<p class="small">他のコートが終わると自動で組み合わせが作られます。</p></div></div>'
+    + '<div class="pane-body"><div style="flex:1;display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;padding:12px 10px;gap:'+(isFs?'18px':'10px')+'"><div style="font-size:'+(isFs?'clamp(44px,5.6vw,68px)':'clamp(24px,3.4vw,40px)')+';font-weight:900;color:#555;line-height:1.15">⏳ 待機中</div>'
+    + (lc.waitReason?'<p class="wait-reason" style="font-size:'+waitPx+'px">'+esc(lc.waitReason)+'</p>':"")
+    + '<p class="wait-note" style="font-size:'+waitPx+'px">他のコートが終わると自動で組み合わせが作られます。</p></div></div>'
     + '<div class="pane-foot"><button class="force-btn" data-act="force-gen" data-court="'+lc.court+'">待たずに組み合わせる</button></div></section>';
 }
 
