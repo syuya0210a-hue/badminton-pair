@@ -147,6 +147,10 @@ main.board-main .board{min-height:calc(100dvh - 230px)}
 }
 .player-row{border-top:1px solid var(--border);padding:12px 2px}
 .player-row:first-of-type{border-top:0}
+.search-row{display:flex;gap:8px;margin-top:12px}
+.search-row input{flex:1;min-width:0}
+.search-clear{flex:0 0 auto;min-height:46px}
+.search-count{margin:8px 0 0;font-weight:700}
 .switch-row{display:flex;flex-wrap:wrap;gap:8px;margin-top:8px}
 .chip-btn{border:1px solid var(--border);background:var(--surface);border-radius:999px;padding:8px 14px;font-weight:800;font-size:13px;min-height:38px}
 .chip-btn.on{background:var(--accent);color:var(--on-accent);border-color:var(--accent)}
@@ -398,7 +402,8 @@ var notice = "";
 var isFs = false;
 var selectedSwapId = null;
 var showRating = false;
-var sortMode = "rating";
+var sortMode = "name"; // 既定は五十音順
+var playerSearch = ""; // 参加者検索の語。再描画（参加切替・編集など）でも消えないよう保持する
 var startRatedLocal = true;
 var winners = {}; // court -> "a"|"b" (selected winner before submit)
 var editingPlayerId = null;
@@ -419,6 +424,36 @@ function nameHtml(r, opts){
   return h;
 }
 function signed(d){ return d>0 ? "+"+d : ""+d; }
+/* 参加者検索: 部分一致。カタカナ名（ミンス等）をひらがなで打っても
+   見つかるよう、検索語と名前の両方をひらがなに寄せて比べる。 */
+function normalizeSearchText(s){
+  return String(s==null?"":s).trim().toLowerCase().replace(/\s+/g,"")
+    .replace(/[ァ-ヶ]/g,function(c){ return String.fromCharCode(c.charCodeAt(0)-0x60); });
+}
+function playerMatchesSearch(p){
+  var q=normalizeSearchText(playerSearch);
+  return !q || normalizeSearchText(p.name).indexOf(q)>=0;
+}
+/* 入力のたびの絞り込みは再描画せず行の表示・非表示だけで行う。
+   再描画すると入力欄が作り直され、日本語入力の変換中文字列や
+   フォーカスが切れてしまうため。全行を常にDOMに置き、一致しない
+   行を隠す形にしておくと、文字を消したときに元の行も戻ってくる。 */
+function applyPlayerSearchFilter(){
+  var q=normalizeSearchText(playerSearch);
+  var visible=0,total=0;
+  document.querySelectorAll(".player-row").forEach(function(row){
+    total++;
+    var show=!q || (row.getAttribute("data-search-name")||"").indexOf(q)>=0;
+    row.classList.toggle("hidden",!show);
+    if(show) visible++;
+  });
+  var count=document.getElementById("player-search-count");
+  if(count){ count.textContent=q?("「"+playerSearch.trim()+"」に一致："+visible+"人"):""; count.classList.toggle("hidden",!q); }
+  var empty=document.getElementById("player-search-empty");
+  if(empty) empty.classList.toggle("hidden",!(q&&total>0&&visible===0));
+  var clear=document.getElementById("player-search-clear");
+  if(clear) clear.classList.toggle("hidden",!playerSearch);
+}
 
 function render(){
   document.querySelectorAll("nav.bottom button").forEach(function(b){ b.classList.toggle("active", b.getAttribute("data-tab")===tab); });
@@ -654,18 +689,29 @@ function renderPlayers(){
     + (testCount? '<button class="btn btn-danger" data-act="remove-test" style="min-height:48px;font-size:15px">'+(confirmArmed["remove-test"]?"本当に削除する":"試験用参加者をまとめて削除")+'</button>' : "")
     + '</div></section>';
 
+  /* 五十音順は参加中・離脱中を分けず名前順に並べる。参加切替をしても
+     その人の位置が動かないので、上から順にチェックしていける。
+     レート順は従来どおり参加中を上にしてレート降順。 */
+  var sorted = state.players.slice().sort(function(a,b){
+    if(sortMode==="rating"){
+      if(a.active!==b.active) return a.active?-1:1;
+      return b.rating-a.rating || a.name.localeCompare(b.name,"ja") || a.id-b.id;
+    }
+    return a.name.localeCompare(b.name,"ja") || a.id-b.id;
+  });
+  var searchQ = normalizeSearchText(playerSearch);
+  var matchCount = sorted.filter(playerMatchesSearch).length;
   h += '<section class="card"><div class="flex"><h2 style="margin:0;font-size:18px">参加者一覧（'+state.players.length+'人）</h2><span class="spacer"></span>'
     + '<button class="chip-btn" data-act="toggle-rating">'+(showRating?"👁 レートを隠す":"👁 レートを表示")+'</button></div>'
-    + '<div class="flex" style="margin-top:12px"><button class="btn btn-danger" data-act="reset-open" style="min-height:48px;font-size:15px" '+((state.players.some(function(p){return p.active||p.matches||p.wins||p.losses||p.rests;})||state.liveCourts.length)?"":"disabled")+'>参加をリセット</button><span class="small">参加中 '+state.players.filter(function(p){return p.active;}).length+'人を全員「離脱中」に戻し、全員の試合数・勝敗数・休憩回数も0に戻します。メンバー・レート・履歴は残ります。'+(state.liveCourts.length?'進行中の組み合わせもクリアされます。':'')+'</span></div>'
-    + '<div class="seg" style="grid-template-columns:1fr 1fr;margin-top:10px"><button data-act="sort-rating" class="'+(sortMode==="rating"?"sel":"")+'">レート順</button><button data-act="sort-matches" class="'+(sortMode==="matches"?"sel":"")+'">試合数が少ない順</button></div>';
-  var sorted = state.players.slice().sort(function(a,b){
-    if(a.active!==b.active) return a.active?-1:1;
-    if(sortMode==="rating") return b.rating-a.rating || a.matches-b.matches || a.id-b.id;
-    return a.matches-b.matches || b.rating-a.rating || a.id-b.id;
-  });
+    + '<div class="search-row"><input class="txt" id="player-search" type="text" inputmode="search" autocomplete="off" autocapitalize="off" placeholder="名前で検索（部分一致）" aria-label="参加者を名前で検索" value="'+esc(playerSearch)+'">'
+    + '<button type="button" class="btn search-clear'+(playerSearch?"":" hidden")+'" id="player-search-clear">クリア</button></div>'
+    + '<p class="small search-count'+(searchQ?"":" hidden")+'" id="player-search-count">'+(searchQ?esc("「"+playerSearch.trim()+"」に一致："+matchCount+"人"):"")+'</p>'
+    + '<div class="seg" style="grid-template-columns:1fr 1fr;margin-top:10px"><button data-act="sort-name" class="'+(sortMode==="name"?"sel":"")+'">五十音順</button><button data-act="sort-rating" class="'+(sortMode==="rating"?"sel":"")+'">レート順</button></div>'
+    + '<div class="flex" style="margin-top:12px"><button class="btn btn-danger" data-act="reset-open" style="min-height:48px;font-size:15px" '+((state.players.some(function(p){return p.active||p.matches||p.wins||p.losses||p.rests;})||state.liveCourts.length)?"":"disabled")+'>参加をリセット</button><span class="small">参加中 '+state.players.filter(function(p){return p.active;}).length+'人を全員「離脱中」に戻し、全員の試合数・勝敗数・休憩回数も0に戻します。メンバー・レート・履歴は残ります。'+(state.liveCourts.length?'進行中の組み合わせもクリアされます。':'')+'</span></div>';
   if(!sorted.length) h += '<p class="small" style="margin-top:12px">まだ参加者がいません。上のフォームから追加してください。</p>';
+  h += '<p class="small'+((searchQ&&sorted.length&&matchCount===0)?"":" hidden")+'" id="player-search-empty" style="margin-top:12px">検索に一致する参加者がいません。名前の表記を変えるか、クリアしてください。</p>';
   sorted.forEach(function(p){
-    h += '<div class="player-row"><div class="flex" style="align-items:baseline"><span style="font-size:20px">'+nameHtml(refOf(p))+'</span>'
+    h += '<div class="player-row'+(playerMatchesSearch(p)?"":" hidden")+'" data-search-name="'+esc(normalizeSearchText(p.name))+'"><div class="flex" style="align-items:baseline"><span style="font-size:20px">'+nameHtml(refOf(p))+'</span>'
       + (p.admin?'<span class="badge">🛡 管理者</span>':"") + (p.test?'<span class="badge">試験用</span>':"") + (p.active?"":'<span class="badge">離脱中</span>')
       + '<span class="spacer"></span>' + (showRating?'<strong style="font-size:18px">'+p.rating+'</strong>':"") + '</div>'
       + '<div class="small" style="margin-top:4px">'+p.matches+'試合 ・ '+p.wins+'勝 '+p.losses+'敗 ・ 休憩 '+p.rests+'回'+(p.streak>=2?' ・ '+p.streak+'連戦中':"")+'</div>'
@@ -860,6 +906,11 @@ function bind(){
   // keep typed name/rating across re-renders caused by picker clicks: store on input
   var nameIn=document.getElementById("np-name"); if(nameIn){ nameIn.value = window._npName||""; nameIn.addEventListener("input",function(){window._npName=nameIn.value;}); }
   var rateIn=document.getElementById("np-rating"); if(rateIn){ if(window._npRating) rateIn.value=window._npRating; rateIn.addEventListener("input",function(){window._npRating=rateIn.value;}); }
+  // participant search: filter rows in place (no re-render, so IME/focus survive)
+  var pSearch=document.getElementById("player-search");
+  if(pSearch){ pSearch.addEventListener("input",function(){ playerSearch=pSearch.value; applyPlayerSearchFilter(); }); }
+  var pClear=document.getElementById("player-search-clear");
+  if(pClear){ pClear.addEventListener("click",function(){ playerSearch=""; var inp=document.getElementById("player-search"); if(inp) inp.value=""; applyPlayerSearchFilter(); if(inp) inp.focus(); }); }
   // edit gender pickers
   document.querySelectorAll('[id^="ep-gender-"]').forEach(function(el){
     var pid=parseInt(el.id.replace("ep-gender-",""),10);
@@ -959,8 +1010,8 @@ function handleAct(el){
     save(); notify("参加をリセットしました。試合数・勝敗数・休憩回数は0に戻り、メンバー・レート・履歴は残っています。"); render(); return;
   }
   if(act==="toggle-rating"){ showRating=!showRating; render(); return; }
+  if(act==="sort-name"){ sortMode="name"; render(); return; }
   if(act==="sort-rating"){ sortMode="rating"; render(); return; }
-  if(act==="sort-matches"){ sortMode="matches"; render(); return; }
   if(act==="add-player"){
     var nameEl=document.getElementById("np-name"); var rateEl=document.getElementById("np-rating"); var errEl=document.getElementById("np-err");
     var nm=(nameEl?nameEl.value:"").trim();
