@@ -847,7 +847,7 @@ function normalizeFinance(f){
   if(f.days&&typeof f.days==="object"){
     Object.keys(f.days).forEach(function(date){
       if(!/^\d{4}-\d{2}-\d{2}$/.test(date)) return;
-      var src=f.days[date]||{}, day={payments:{},court:null,shuttleCount:Math.max(0,n(src.shuttleCount)),manual:[]};
+      var src=f.days[date]||{}, day={payments:{},court:null,shuttleCount:Math.max(0,n(src.shuttleCount)),manual:[],memo:String(src.memo||"")};
       if(src.payments&&typeof src.payments==="object") Object.keys(src.payments).forEach(function(pid){
         var p=src.payments[pid]||{};
         if(["paid","unpaid","exempt"].indexOf(p.status)<0) return;
@@ -863,7 +863,7 @@ function normalizeFinance(f){
 }
 function fin(){ if(!state.finance) state.finance=defaultFinance(); return state.finance; }
 function todayKey(){ var d=new Date(); return d.getFullYear()+"-"+String(d.getMonth()+1).padStart(2,"0")+"-"+String(d.getDate()).padStart(2,"0"); }
-function finDay(date,create){ var f=fin(); if(!f.days[date]&&create) f.days[date]={payments:{},court:null,shuttleCount:0,manual:[]}; return f.days[date]||null; }
+function finDay(date,create){ var f=fin(); if(!f.days[date]&&create) f.days[date]={payments:{},court:null,shuttleCount:0,manual:[],memo:""}; return f.days[date]||null; }
 function yen(v){ return "¥"+Number(v||0).toLocaleString("ja-JP"); }
 function isFeeExempt(p){ return !!(p&&(p.admin||p.feeExempt)); }
 function dayTotals(day){
@@ -878,6 +878,7 @@ function dayTotals(day){
   (day.manual||[]).forEach(function(m){ if(m.kind==="in") t.income+=m.amount; else t.expense+=m.amount; });
   t.balance=t.income-t.expense; return t;
 }
+function dayFee(day){ var fee=null; Object.keys((day&&day.payments)||{}).forEach(function(pid){ var p=day.payments[pid]; if(fee===null&&p.status!=="exempt") fee=p.amount; }); return fee===null?fin().fee:fee; }
 function isCorrectionLabel(label){ return label==="初期残高"||label==="残高調整（誤差修正）"; }
 function finTotals(){
   var t={income:0,expense:0,unpaid:0,balance:0,correction:0};
@@ -900,6 +901,7 @@ function activatePlayer(p){
 }
 var financeUnlocked=false;
 var finEditManual=null; // "date:id" 過去収支の手打ち記録を修正中
+var finEditDay=null; // 日付ごとの記録を修正中の日付
 var payPromptId=null;
 function renderFinance(){
   var f=fin();
@@ -997,12 +999,26 @@ function renderFinance(){
     h+='<h3 style="margin:16px 0 6px;font-size:16px">日付ごとの記録</h3>';
     dates.forEach(function(date){
       var day2=f.days[date], d=dayTotals(day2);
-      h+='<div class="editbox"><div class="flex"><strong style="font-size:17px">'+esc(date)+'</strong><span class="small">収入 '+yen(d.income)+' ・ 支出 '+yen(d.expense)+' ・ 収支 <strong style="color:'+(d.balance<0?"var(--danger)":"var(--accent)")+'">'+yen(d.balance)+'</strong> ・ 未収 '+yen(d.unpaid)+' ・ シャトル '+(day2.shuttleCount||0)+'個</span></div>';
+      h+='<div class="editbox"><div class="flex"><strong style="font-size:17px">'+esc(date)+'</strong><span class="small">収入 '+yen(d.income)+' ・ 支出 '+yen(d.expense)+' ・ 収支 <strong style="color:'+(d.balance<0?"var(--danger)":"var(--accent)")+'">'+yen(d.balance)+'</strong> ・ 未収 '+yen(d.unpaid)+' ・ シャトル '+(day2.shuttleCount||0)+'個</span><span class="spacer"></span>'
+        +'<button class="chip-btn" data-act="fin-edit-day" data-date="'+date+'">この日の記録を修正</button>'
+        +'<button class="chip-btn" data-act="fin-delete-day" data-date="'+date+'" style="color:var(--danger)">'+(confirmArmed["fin-del-day-"+date]?"本当に削除する":"この日の記録を削除")+'</button></div>';
+      if(day2.memo) h+='<div class="small" style="padding:6px 0;border-top:1px solid var(--border)">メモ：'+esc(day2.memo)+'</div>';
+      if(finEditDay===date) h+='<div id="fin-day-edit-form" style="border-top:1px solid var(--border);padding:10px 0">'
+        +'<div class="flex" style="align-items:flex-end"><div style="flex:1;min-width:140px"><label class="lbl" for="fin-edit-day-date">日付</label><input class="txt" id="fin-edit-day-date" type="date" value="'+date+'"></div>'
+        +'<div style="flex:1;min-width:120px"><label class="lbl" for="fin-edit-day-fee">参加費（1人・円）</label><input class="num" id="fin-edit-day-fee" type="number" min="0" step="1" value="'+dayFee(day2)+'"></div>'
+        +'<div style="flex:2;min-width:140px"><label class="lbl" for="fin-edit-day-court-label">コート代の施設名</label><input class="txt" id="fin-edit-day-court-label" value="'+esc(day2.court?day2.court.label:"")+'"></div>'
+        +'<div style="flex:1;min-width:100px"><label class="lbl" for="fin-edit-day-court-amount">コート代（円）</label><input class="num" id="fin-edit-day-court-amount" type="number" min="0" step="1" value="'+(day2.court?day2.court.amount:"")+'"></div>'
+        +'<div style="flex:1;min-width:100px"><label class="lbl" for="fin-edit-day-shuttle">シャトルメモ（個）</label><input class="num" id="fin-edit-day-shuttle" type="number" min="0" step="1" value="'+(day2.shuttleCount||0)+'"></div></div>'
+        +'<label class="lbl" for="fin-edit-day-memo" style="margin-top:10px">メモ</label><input class="txt" id="fin-edit-day-memo" value="'+esc(day2.memo||"")+'" placeholder="例：大会使用料込み">'
+        +'<p class="small">参加費を変えると、この日の支払済み・未払いの金額がまとめて変わります（免除は0円のまま）。コート代を空にするとこの日のコート代は消えます。日付を変えると記録ごとその日付へ移ります（移り先に記録がある場合は移せません）。</p>'
+        +'<div class="flex"><button class="btn btn-accent" data-act="fin-save-day-edit" data-date="'+date+'" style="min-height:48px">修正を保存</button>'
+        +'<button class="btn" data-act="fin-cancel-day-edit" style="min-height:48px">やめる</button></div></div>';
       var pids=Object.keys(day2.payments);
       if(pids.length) h+=pids.map(function(pid){ var p=day2.payments[pid]; var label=p.status==="paid"?"支払済み":p.status==="unpaid"?"未払い":"免除";
         return '<div class="flex" style="padding:6px 0;border-top:1px solid var(--border)"><span>'+esc(p.name||((playerById(Number(pid))||{}).name||""))+'　<span class="badge">'+label+'</span>'+(p.status!=="exempt"?"　"+yen(p.amount):"")+'</span><span class="spacer"></span>'
         +(p.status==="unpaid"?'<button class="chip-btn" data-act="fin-mark-paid" data-date="'+date+'" data-id="'+pid+'">支払済みにする</button>':"")
-        +(p.status==="paid"?'<button class="chip-btn" data-act="fin-mark-unpaid" data-date="'+date+'" data-id="'+pid+'">未払いに戻す</button>':"")+'</div>';
+        +(p.status==="paid"?'<button class="chip-btn" data-act="fin-mark-unpaid" data-date="'+date+'" data-id="'+pid+'">未払いに戻す</button>':"")
+        +'<button class="chip-btn" data-act="fin-remove-payment" data-date="'+date+'" data-id="'+pid+'" style="color:var(--danger)">記録から外す</button></div>';
       }).join("");
       if(day2.court) h+='<div class="small" style="padding:6px 0;border-top:1px solid var(--border)">コート代：'+esc(day2.court.label)+'　-'+yen(day2.court.amount)+'</div>';
       (day2.manual||[]).forEach(function(m){ h+='<div class="flex" style="padding:6px 0;border-top:1px solid var(--border)"><span>'+esc(m.label)+'　'+(m.kind==="in"?"+":"-")+yen(m.amount)+'</span><span class="spacer"></span><button class="chip-btn" data-act="fin-edit-manual" data-date="'+date+'" data-id="'+m.id+'">修正</button><button class="chip-btn" data-act="fin-del-manual" data-date="'+date+'" data-id="'+m.id+'" style="color:var(--danger)">削除</button></div>';
@@ -1011,6 +1027,12 @@ function renderFinance(){
           +'<div style="flex:1;min-width:110px"><label class="lbl">金額（円）</label><input class="num" id="fin-edit-amount" type="number" min="1" step="1" value="'+m.amount+'"></div>'
           +'<button class="btn btn-accent" data-act="fin-save-manual" data-date="'+date+'" data-id="'+m.id+'" style="min-height:48px">保存</button>'
           +'<button class="btn" data-act="fin-cancel-manual" style="min-height:48px">やめる</button></div>'; });
+      var addCands=state.players.filter(function(pl){ return !day2.payments[pl.id]; }).sort(function(a,b){return a.name.localeCompare(b.name,"ja");});
+      if(addCands.length) h+='<div class="flex" style="align-items:flex-end;margin-top:8px"><div style="flex:2;min-width:140px"><label class="lbl" for="fin-add-player-'+date+'">参加者を後から追加</label><select class="txt" id="fin-add-player-'+date+'">'
+        +addCands.map(function(pl){ return '<option value="'+pl.id+'">'+esc(pl.name)+(isFeeExempt(pl)?"（免除）":"")+'</option>'; }).join("")+'</select></div>'
+        +'<div style="flex:1;min-width:120px"><label class="lbl" for="fin-add-status-'+date+'">支払い</label><select class="txt" id="fin-add-status-'+date+'"><option value="paid">支払済み</option><option value="unpaid">未払い</option><option value="exempt">免除</option></select></div>'
+        +'<button class="btn" data-act="fin-add-payment" data-date="'+date+'">追加</button></div>'
+        +'<p class="small">金額はこの日の参加費（'+yen(dayFee(day2))+'）で記録されます。管理者・費用免除の人は自動で免除になります。</p>';
       h+='<div class="flex" style="align-items:flex-end;margin-top:8px"><div style="flex:2;min-width:130px"><label class="lbl">コート代の施設名</label><input class="txt" id="fin-day-label-'+date+'" value="'+esc(day2.court?day2.court.label:"")+'"></div>'
         +'<div style="flex:1;min-width:90px"><label class="lbl">コート代（円）</label><input class="num" id="fin-day-amount-'+date+'" type="number" min="0" value="'+(day2.court?day2.court.amount:"")+'"></div>'
         +'<div style="flex:1;min-width:90px"><label class="lbl">シャトル（個）</label><input class="num" id="fin-day-shuttle-'+date+'" type="number" min="0" value="'+(day2.shuttleCount||0)+'"></div>'
@@ -1096,6 +1118,44 @@ function handleFinanceAct(el,act,id){
     d2.court=amt2>0?{label:lab2||"コート代",amount:amt2}:null;
     d2.shuttleCount=Math.max(0,numVal("fin-day-shuttle-"+date2));
     save(); notify(date2+"のコート代・シャトルメモを保存しました。"); render(); return true;
+  }
+  if(act==="fin-edit-day"){ finEditDay=el.getAttribute("data-date"); render(); var ef=document.getElementById("fin-day-edit-form"); if(ef&&ef.scrollIntoView)ef.scrollIntoView({behavior:"smooth",block:"start"}); return true; }
+  if(act==="fin-cancel-day-edit"){ finEditDay=null; render(); return true; }
+  if(act==="fin-save-day-edit"){
+    var odate=el.getAttribute("data-date"), ndate=val("fin-edit-day-date"), d4=finDay(odate,false);
+    if(!d4){ finEditDay=null; render(); return true; }
+    if(!/^\d{4}-\d{2}-\d{2}$/.test(ndate)){notify("日付を入れてください。");return true;}
+    if(ndate!==odate&&f.days[ndate]){notify(ndate+"には既に記録があるため、日付を移せません。先にそちらの記録を整理してください。");return true;}
+    var fee4=Math.max(0,numVal("fin-edit-day-fee"));
+    Object.keys(d4.payments).forEach(function(pid){ d4.payments[pid].amount=d4.payments[pid].status==="exempt"?0:fee4; });
+    var clab=val("fin-edit-day-court-label").trim(), camt=numVal("fin-edit-day-court-amount");
+    d4.court=camt>0?{label:clab||"コート代",amount:camt}:null;
+    d4.shuttleCount=Math.max(0,numVal("fin-edit-day-shuttle"));
+    d4.memo=val("fin-edit-day-memo").trim();
+    if(ndate!==odate){ f.days[ndate]=d4; delete f.days[odate]; }
+    finEditDay=null; save(); notify(ndate+"の記録を修正しました。"); render(); return true;
+  }
+  if(act==="fin-delete-day"){
+    var ddate=el.getAttribute("data-date"), dkey="fin-del-day-"+ddate;
+    if(!confirmArmed[dkey]){ confirmArmed[dkey]=Date.now(); render(); setTimeout(function(){delete confirmArmed[dkey]; render();},3500); notify(ddate+"の記録を削除しますか？参加費の記録も一緒に消えます。もう一度押すと削除します。"); return true; }
+    delete confirmArmed[dkey]; delete f.days[ddate]; if(finEditDay===ddate)finEditDay=null;
+    save(); notify(ddate+"の記録を削除しました。"); render(); return true;
+  }
+  if(act==="fin-remove-payment"){
+    var rdate=el.getAttribute("data-date"), d5=finDay(rdate,false);
+    if(d5&&d5.payments[id]){ var rname=d5.payments[id].name||((playerById(id)||{}).name||""); delete d5.payments[id]; save(); notify(rname+"さんを"+rdate+"の記録から外しました。"); render(); }
+    return true;
+  }
+  if(act==="fin-add-payment"){
+    var adate2=el.getAttribute("data-date"), d6=finDay(adate2,true);
+    var apl=playerById(parseInt(val("fin-add-player-"+adate2),10));
+    if(!apl){notify("追加する参加者を選んでください。");return true;}
+    if(d6.payments[apl.id]){notify(apl.name+"さんは既にこの日の記録に入っています。");return true;}
+    var astatus=val("fin-add-status-"+adate2);
+    if(["paid","unpaid","exempt"].indexOf(astatus)<0) astatus="paid";
+    if(isFeeExempt(apl)) astatus="exempt";
+    d6.payments[apl.id]={status:astatus,amount:astatus==="exempt"?0:dayFee(d6),name:apl.name};
+    save(); notify(apl.name+"さんを"+adate2+"の記録に追加しました（"+(astatus==="paid"?"支払済み":astatus==="unpaid"?"未払い":"免除")+"）。"); render(); return true;
   }
   if(act==="fin-change-pass"){
     var np=val("fin-pass-change"); if(np.length<6){notify("新しいパスワードは6文字以上にしてください。");return true;}
