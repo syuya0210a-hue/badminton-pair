@@ -878,9 +878,11 @@ function dayTotals(day){
   (day.manual||[]).forEach(function(m){ if(m.kind==="in") t.income+=m.amount; else t.expense+=m.amount; });
   t.balance=t.income-t.expense; return t;
 }
+function isCorrectionLabel(label){ return label==="初期残高"||label==="残高調整（誤差修正）"; }
 function finTotals(){
-  var t={income:0,expense:0,unpaid:0,balance:0};
-  Object.keys(fin().days).forEach(function(date){ var d=dayTotals(fin().days[date]); t.income+=d.income;t.expense+=d.expense;t.unpaid+=d.unpaid; });
+  var t={income:0,expense:0,unpaid:0,balance:0,correction:0};
+  Object.keys(fin().days).forEach(function(date){ var d=dayTotals(fin().days[date]); t.income+=d.income;t.expense+=d.expense;t.unpaid+=d.unpaid;
+    (fin().days[date].manual||[]).forEach(function(m){ if(isCorrectionLabel(m.label)) t.correction+=m.kind==="in"?m.amount:-m.amount; }); });
   t.balance=t.income-t.expense; return t;
 }
 function hashPass(pass,salt){
@@ -897,6 +899,7 @@ function activatePlayer(p){
   state.liveCourts.filter(function(lc){return lc.status==="waiting";}).forEach(function(lc){ attemptGenerateCourt(lc.court,{force:false,prevMembers:lc.prevMembers||[],rated:lc.rated}); });
 }
 var financeUnlocked=false;
+var finEditManual=null; // "date:id" 過去収支の手打ち記録を修正中
 var payPromptId=null;
 function renderFinance(){
   var f=fin();
@@ -922,8 +925,18 @@ function renderFinance(){
     +'<div class="editbox" style="margin:0"><div class="small">累計収入（支払済みのみ）</div><strong style="font-size:20px">'+yen(t.income)+'</strong></div>'
     +'<div class="editbox" style="margin:0"><div class="small">累計支出</div><strong style="font-size:20px">'+yen(t.expense)+'</strong></div>'
     +'<div class="editbox" style="margin:0"><div class="small">未収（収支に含めない）</div><strong style="font-size:20px;color:var(--danger)">'+yen(t.unpaid)+'</strong></div></div>'
-    +'<p class="small" style="margin-top:10px">今日（'+esc(today)+'）：収入 '+yen(td.income)+' ・ 支出 '+yen(td.expense)+' ・ 未収 '+yen(td.unpaid)+'</p>'
-    +'<button class="btn btn-accent" data-act="fin-goto-history" style="width:100%;min-height:52px;font-size:16px;margin-top:6px">過去の収支を見る</button></section>';
+    +'<p class="small" style="margin-top:10px">うち初期残高・残高調整：<strong>'+(t.correction<0?"-":"")+yen(Math.abs(t.correction))+'</strong></p>'
+    +'<p class="small">今日（'+esc(today)+'）：収入 '+yen(td.income)+' ・ 支出 '+yen(td.expense)+' ・ 未収 '+yen(td.unpaid)+'</p>'
+    +'<button class="btn btn-accent" data-act="fin-goto-history" style="width:100%;min-height:52px;font-size:16px;margin-top:6px">過去の収支を見る</button>'
+    +'<h3 style="margin:18px 0 6px;font-size:16px">残高を修正する（初期残高の入力・誤差調整）</h3>'
+    +'<p class="small" style="line-height:1.7">初期残高は、アプリで記録を始める前からあった金額を入れて残高に加えます（マイナス入力もできます）。誤差調整は、手元の現金など現在の正しい残高を入れるだけで、差額が「残高調整（誤差修正）」として記録されます。どちらも過去の収支に記録として残るので、後から修正・削除して直し直せます。</p>'
+    +'<div class="flex" style="align-items:flex-end"><div style="flex:1;min-width:140px"><label class="lbl" for="fin-initial-date">日付</label><input class="txt" id="fin-initial-date" type="date" value="'+today+'"></div>'
+    +'<div style="flex:1;min-width:130px"><label class="lbl" for="fin-initial-amount">初期残高（円・マイナス可）</label><input class="num" id="fin-initial-amount" type="number" step="1" placeholder="例：10000"></div>'
+    +'<button class="btn btn-accent" data-act="fin-add-initial" style="min-height:48px">初期残高を記録</button></div>'
+    +'<div class="flex" style="align-items:flex-end;margin-top:12px"><div style="flex:1;min-width:140px"><label class="lbl" for="fin-adjust-date">日付</label><input class="txt" id="fin-adjust-date" type="date" value="'+today+'"></div>'
+    +'<div style="flex:1;min-width:130px"><label class="lbl" for="fin-adjust-target">現在の正しい残高（円）</label><input class="num" id="fin-adjust-target" type="number" step="1" value="'+t.balance+'"></div>'
+    +'<button class="btn btn-accent" data-act="fin-adjust-balance" style="min-height:48px">誤差を調整する</button></div>'
+    +'<p class="small">いまの累計残高は '+yen(t.balance)+' です。正しい残高との差額だけが記録されます。</p></section>';
 
   /* 今日のコート代・シャトルメモ・手打ち */
   var day=finDay(today,false);
@@ -992,7 +1005,12 @@ function renderFinance(){
         +(p.status==="paid"?'<button class="chip-btn" data-act="fin-mark-unpaid" data-date="'+date+'" data-id="'+pid+'">未払いに戻す</button>':"")+'</div>';
       }).join("");
       if(day2.court) h+='<div class="small" style="padding:6px 0;border-top:1px solid var(--border)">コート代：'+esc(day2.court.label)+'　-'+yen(day2.court.amount)+'</div>';
-      (day2.manual||[]).forEach(function(m){ h+='<div class="flex" style="padding:6px 0;border-top:1px solid var(--border)"><span>'+esc(m.label)+'　'+(m.kind==="in"?"+":"-")+yen(m.amount)+'</span><span class="spacer"></span><button class="chip-btn" data-act="fin-del-manual" data-date="'+date+'" data-id="'+m.id+'" style="color:var(--danger)">削除</button></div>'; });
+      (day2.manual||[]).forEach(function(m){ h+='<div class="flex" style="padding:6px 0;border-top:1px solid var(--border)"><span>'+esc(m.label)+'　'+(m.kind==="in"?"+":"-")+yen(m.amount)+'</span><span class="spacer"></span><button class="chip-btn" data-act="fin-edit-manual" data-date="'+date+'" data-id="'+m.id+'">修正</button><button class="chip-btn" data-act="fin-del-manual" data-date="'+date+'" data-id="'+m.id+'" style="color:var(--danger)">削除</button></div>';
+        if(finEditManual===date+":"+m.id) h+='<div class="flex" style="align-items:flex-end;padding:8px 0"><div style="flex:2;min-width:140px"><label class="lbl">項目名</label><input class="txt" id="fin-edit-label" value="'+esc(m.label)+'"></div>'
+          +'<div style="flex:1;min-width:110px"><label class="lbl">区分</label><select class="txt" id="fin-edit-kind"><option value="in"'+(m.kind==="in"?" selected":"")+'>収入（プラス）</option><option value="out"'+(m.kind==="out"?" selected":"")+'>支出（マイナス）</option></select></div>'
+          +'<div style="flex:1;min-width:110px"><label class="lbl">金額（円）</label><input class="num" id="fin-edit-amount" type="number" min="1" step="1" value="'+m.amount+'"></div>'
+          +'<button class="btn btn-accent" data-act="fin-save-manual" data-date="'+date+'" data-id="'+m.id+'" style="min-height:48px">保存</button>'
+          +'<button class="btn" data-act="fin-cancel-manual" style="min-height:48px">やめる</button></div>'; });
       h+='<div class="flex" style="align-items:flex-end;margin-top:8px"><div style="flex:2;min-width:130px"><label class="lbl">コート代の施設名</label><input class="txt" id="fin-day-label-'+date+'" value="'+esc(day2.court?day2.court.label:"")+'"></div>'
         +'<div style="flex:1;min-width:90px"><label class="lbl">コート代（円）</label><input class="num" id="fin-day-amount-'+date+'" type="number" min="0" value="'+(day2.court?day2.court.amount:"")+'"></div>'
         +'<div style="flex:1;min-width:90px"><label class="lbl">シャトル（個）</label><input class="num" id="fin-day-shuttle-'+date+'" type="number" min="0" value="'+(day2.shuttleCount||0)+'"></div>'
@@ -1044,7 +1062,29 @@ function handleFinanceAct(el,act,id){
     finDay(date,true).manual.push({id:f.nextManualId++,kind:kind,label:lab,amount:amt});
     save(); notify(lab+" "+(kind==="in"?"+":"-")+yen(amt)+"を記録しました。"); render(); return true;
   }
-  if(act==="fin-del-manual"){ var d0=finDay(el.getAttribute("data-date"),false); if(d0)d0.manual=d0.manual.filter(function(m){return m.id!==id;}); save(); notify("削除しました。"); render(); return true; }
+  if(act==="fin-add-initial"){
+    var idate=val("fin-initial-date")||todayKey(), iamt=numVal("fin-initial-amount");
+    if(!/^\d{4}-\d{2}-\d{2}$/.test(idate)||val("fin-initial-amount").trim()===""||iamt===0){notify("日付と初期残高（0以外）を入れてください。");return true;}
+    finDay(idate,true).manual.push({id:f.nextManualId++,kind:iamt>0?"in":"out",label:"初期残高",amount:Math.abs(iamt)});
+    save(); notify("初期残高 "+(iamt>0?"+":"-")+yen(Math.abs(iamt))+"を記録しました。"); render(); return true;
+  }
+  if(act==="fin-adjust-balance"){
+    var adate=val("fin-adjust-date")||todayKey();
+    if(!/^\d{4}-\d{2}-\d{2}$/.test(adate)||val("fin-adjust-target").trim()===""){notify("日付と現在の正しい残高を入れてください。");return true;}
+    var diff=numVal("fin-adjust-target")-finTotals().balance;
+    if(diff===0){notify("いまの残高と同額なので、調整は不要です。");return true;}
+    finDay(adate,true).manual.push({id:f.nextManualId++,kind:diff>0?"in":"out",label:"残高調整（誤差修正）",amount:Math.abs(diff)});
+    save(); notify("残高調整 "+(diff>0?"+":"-")+yen(Math.abs(diff))+"を記録しました。残高は"+yen(finTotals().balance)+"になりました。"); render(); return true;
+  }
+  if(act==="fin-edit-manual"){ finEditManual=el.getAttribute("data-date")+":"+id; render(); return true; }
+  if(act==="fin-cancel-manual"){ finEditManual=null; render(); return true; }
+  if(act==="fin-save-manual"){
+    var d3=finDay(el.getAttribute("data-date"),false), lab3=val("fin-edit-label").trim(), amt3=numVal("fin-edit-amount");
+    if(!lab3||amt3<=0){notify("項目名と金額を入れてください。");return true;}
+    if(d3)d3.manual.forEach(function(m){ if(m.id===id){ m.label=lab3; m.kind=val("fin-edit-kind")==="in"?"in":"out"; m.amount=amt3; } });
+    finEditManual=null; save(); notify("記録を修正しました。"); render(); return true;
+  }
+  if(act==="fin-del-manual"){ var d0=finDay(el.getAttribute("data-date"),false); if(d0)d0.manual=d0.manual.filter(function(m){return m.id!==id;}); if(finEditManual===el.getAttribute("data-date")+":"+id)finEditManual=null; save(); notify("削除しました。"); render(); return true; }
   if(act==="fin-mark-paid"||act==="fin-mark-unpaid"){
     var d1=finDay(el.getAttribute("data-date"),false);
     if(d1&&d1.payments[id]){ d1.payments[id].status=act==="fin-mark-paid"?"paid":"unpaid"; save(); notify(act==="fin-mark-paid"?"支払済みにしました。収入に計上されます。":"未払いに戻しました。収支から外れます。"); render(); }
