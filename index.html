@@ -1171,6 +1171,7 @@ var isFs = false;
 var selectedSwapId = null;
 var sortMode = "name"; // 既定は五十音順
 var searchKana = ""; // 頭文字絞り込みの選択キー（""=全員、"other"=漢字など五十音以外）
+var showActiveOnly = false; // 参加者一覧で今参加中の人だけ表示する切替（タブ移動しても保持）
 var showAddForm = false; // 「参加者を追加」は最初ボタンだけ。押すとフォームを展開する
 var startRatedLocal = true;
 var winners = {}; // court -> "a"|"b" (selected winner before submit)
@@ -1258,6 +1259,7 @@ function firstKanaKey(name){
   return KANA_KEYS.indexOf(c)>=0 ? c : "other";
 }
 function playerMatchesSearch(p){ return !searchKana || firstKanaKey(p.name)===searchKana; }
+function playerVisible(p){ return playerMatchesSearch(p) && (!showActiveOnly || p.active); }
 function searchKanaLabel(){ return searchKana==="other" ? "その他" : searchKana; }
 
 function render(){
@@ -1555,11 +1557,13 @@ function renderPlayers(){
     }
     return a.name.localeCompare(b.name,"ja") || a.id-b.id;
   });
-  var matchCount = sorted.filter(playerMatchesSearch).length;
+  var matchCount = sorted.filter(playerVisible).length;
+  var activeCount = state.players.filter(function(p){return p.active;}).length;
   var kanaCounts={}; state.players.forEach(function(p){ var k=firstKanaKey(p.name); kanaCounts[k]=(kanaCounts[k]||0)+1; });
   h += '<section class="card"><div class="flex"><h2 style="margin:0;font-size:18px">参加者一覧（'+state.players.length+'人）</h2><span class="spacer"></span>'
     + '<button class="chip-btn" data-act="toggle-rating" aria-pressed="'+(state.showRating?"true":"false")+'">'+(state.showRating?"👁 レートを隠す":"👁 レートを表示")+'</button></div>'
     + '<p class="small" style="margin:8px 0 0">レート表示は全画面表示とも連動します（設定は保存されます）。初心者のレートは1200で統一されます。</p>'
+    + '<div class="seg" style="grid-template-columns:1fr 1fr;margin-top:12px" role="group" aria-label="参加者の表示切替"><button data-act="show-all-players" class="'+(!showActiveOnly?"sel":"")+'" aria-pressed="'+(!showActiveOnly?"true":"false")+'">全員を表示（'+state.players.length+'人）</button><button data-act="show-active-only" class="'+(showActiveOnly?"sel":"")+'" aria-pressed="'+(showActiveOnly?"true":"false")+'">参加中だけ（'+activeCount+'人）</button></div>'
     + '<p class="small" style="margin:12px 0 0;font-weight:700">名前の頭文字で絞り込み（キーをタップ）</p>'
     + '<div class="kana-pad" role="group" aria-label="頭文字で絞り込み">';
   /* 五十音表として段ごと（上段から）に描く。右端の列が上から
@@ -1582,13 +1586,14 @@ function renderPlayers(){
     });
   }
   h += '</div>'
-    + '<p class="kana-status" id="kana-status" role="status">'+(searchKana?esc("「"+searchKanaLabel()+"」から始まる参加者："+matchCount+"人"):("全員表示中："+state.players.length+"人"))+'</p>'
+    + '<p class="kana-status" id="kana-status" role="status">'+(showActiveOnly?("参加中 "+matchCount+"名を表示中"+(searchKana?esc("（「"+searchKanaLabel()+"」から始まる参加者）"):"")):(searchKana?esc("「"+searchKanaLabel()+"」から始まる参加者："+matchCount+"人"):("全員表示中："+state.players.length+"人")))+'</p>'
     + '<div class="seg" style="grid-template-columns:1fr 1fr;margin-top:10px"><button data-act="sort-name" class="'+(sortMode==="name"?"sel":"")+'">五十音順</button><button data-act="sort-rating" class="'+(sortMode==="rating"?"sel":"")+'">レート順</button></div>'
     + '<div class="flex" style="margin-top:12px"><button class="btn btn-danger" data-act="reset-open" style="min-height:48px;font-size:15px" '+((state.players.some(function(p){return p.active||p.matches||p.rests;})||state.liveCourts.length)?"":"disabled")+'>参加をリセット</button><span class="small">参加中 '+state.players.filter(function(p){return p.active;}).length+'人を全員「離脱中」に戻し、全員の試合数・休憩回数・本日のエンジョイ出場回数も0に戻します。ガチ／エンジョイ戦績・メンバー・レート・履歴は残ります。'+(state.liveCourts.length?'進行中の組み合わせもクリアされます。':'')+'</span></div>';
   if(!sorted.length) h += '<p class="small" style="margin-top:12px">まだ参加者がいません。「参加者を追加」ボタンから追加してください。</p>';
-  if(searchKana&&sorted.length&&matchCount===0) h += '<p class="small" style="margin-top:12px">「'+esc(searchKanaLabel())+'」から始まる参加者がいません。「全員」キーで全員表示に戻せます。</p>';
+  if(showActiveOnly&&sorted.length&&activeCount===0) h += '<p class="small" style="margin-top:12px">今参加中の人はいません。「全員を表示」に切り替えると全員の一覧に戻れます。</p>';
+  else if(searchKana&&sorted.length&&matchCount===0) h += '<p class="small" style="margin-top:12px">「'+esc(searchKanaLabel())+'」から始まる'+(showActiveOnly?"参加中の":"")+'参加者がいません。「全員」キーで全員表示に戻せます。</p>';
   sorted.forEach(function(p){
-    h += '<div class="player-row'+(playerMatchesSearch(p)?"":" hidden")+'"><div class="flex" style="align-items:baseline"><span style="font-size:20px">'+nameHtml(refOf(p))+'</span>'
+    h += '<div class="player-row'+(playerVisible(p)?"":" hidden")+'"><div class="flex" style="align-items:baseline"><span style="font-size:20px">'+nameHtml(refOf(p))+'</span>'
       + (p.admin?'<span class="badge">🛡 管理者</span>':"") + (p.feeExempt&&!p.admin?'<span class="badge">費用免除</span>':"") + (p.test?'<span class="badge">試験用</span>':"") + (p.active?"":'<span class="badge">離脱中</span>')
       + '<span class="spacer"></span>' + (state.showRating?'<strong style="font-size:18px">'+p.rating+'</strong>':"") + '</div>'
       + '<div class="small" style="margin-top:4px">'+p.matches+'試合 ・ ガチ '+p.wins+'勝 '+p.losses+'敗 ・ エンジョイ '+(p.enjoyWins||0)+'勝 '+(p.enjoyLosses||0)+'敗 ・ 休憩 '+p.rests+'回'+((!p.beginner && p.enjoyDuty)?' ・ 本日エンジョイ出場 '+p.enjoyDuty+'回'+(p.matches?'（参加試合の'+Math.round(p.enjoyDuty/p.matches*100)+'%）':""):"")+(p.streak>=2?' ・ '+p.streak+'連戦中':"")+'</div>'
@@ -2110,6 +2115,8 @@ function handleAct(el){
     if(st && st.scrollIntoView) st.scrollIntoView({block:"start"});
     return;
   }
+  if(act==="show-all-players"){ showActiveOnly=false; render(); return; }
+  if(act==="show-active-only"){ showActiveOnly=true; render(); return; }
   if(act==="sort-name"){ sortMode="name"; render(); return; }
   if(act==="sort-rating"){ sortMode="rating"; render(); return; }
   if(act==="add-player"){
